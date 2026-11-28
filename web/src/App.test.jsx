@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App.jsx";
 import { WebDAVClient } from "./lib/webdav.js";
@@ -52,9 +52,8 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Use this folder" }));
     await user.click(screen.getByRole("button", { name: /start sorting/i }));
 
-    await waitFor(() =>
-      expect(screen.getByText(/\[swipe UI/i)).toBeInTheDocument(),
-    );
+    await screen.findByRole("heading", { name: "Sorting /" });
+    expect(screen.getByText(/no photos to sort/i)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Connect" })).not.toBeInTheDocument();
   });
 });
