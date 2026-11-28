@@ -6,10 +6,11 @@
 // re-listing the folder, any stored Decisions whose files are gone are
 // dropped and the dropped count is shown explicitly, never silently.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { WebDAVClient } from "../lib/webdav.js";
 import { CONNECTION_KEY, createSortie, loadSortie, reconcileDecisions, saveSortie } from "../lib/sortie-store.js";
 import { readJson, writeJson } from "../lib/storage.js";
+import { applyTheme, getStoredTheme, setTheme, THEMES } from "../lib/theme.js";
 
 const DEFAULT_CLIENT_FACTORY = (options) => new WebDAVClient(options);
 
@@ -34,6 +35,18 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const [browsing, setBrowsing] = useState(null); // {path, folders} | null
   const [resume, setResume] = useState(null); // {decisions, droppedCount} | null
   const [startError, setStartError] = useState(null);
+  // Theme selector (ticket #14): the current choice, applied on render
+  // and updated immediately when the user picks another shipped theme.
+  const [theme, setThemeState] = useState(getStoredTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  function chooseTheme(name) {
+    setTheme(name);
+    setThemeState(name);
+  }
 
   async function browse() {
     setStartError(null);
@@ -162,6 +175,22 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
+            </label>
+          </p>
+          <p>
+            <label>
+              Theme{" "}
+              <select
+                aria-label="Theme"
+                value={theme}
+                onChange={(event) => chooseTheme(event.target.value)}
+              >
+                {THEMES.map((shipped) => (
+                  <option key={shipped.name} value={shipped.name}>
+                    {shipped.label}
+                  </option>
+                ))}
+              </select>
             </label>
           </p>
           <p>
