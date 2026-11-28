@@ -2,9 +2,10 @@
 //
 // The Destination Folders most recently targeted by a confirmed Batch
 // (lib/recent-folders.js), offered on the Sort screen as one-click
-// assign targets: clicking one hands the Destination Folder to the
-// caller, which records the photo's Decision without opening the
-// DirectoryPicker.
+// Destination Folder choices: clicking one hands the Destination Folder
+// to the caller, which records the photo's Decision without opening the
+// DirectoryPicker. With no Recent Folders yet, a muted notice stands in
+// for the list.
 //
 // Destination-only: this component is rendered solely in the Sort
 // screen's destination context, never where a Source Folder is chosen.
@@ -19,22 +20,30 @@
 //             Decision.
 
 export default function RecentFolders({ recent = [], onChoose }) {
-  if (recent.length === 0) return null;
   return (
-    <section aria-label="Recent folders" className="border border-border bg-bg-raised p-3">
-      <h3 className="text-xs uppercase tracking-widest text-fg-muted">Recent folders</h3>
-      <ul className="mt-2 flex flex-wrap gap-2">
-        {recent.map((folder) => (
-          <li key={folder.path}>
-            <button
-              onClick={() => onChoose({ path: folder.path, name: folder.name })}
-              className="text-accent"
-            >
-              {folder.name}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <section
+      aria-label="Recent Destination Folders"
+      className="border border-border bg-bg-raised p-3"
+    >
+      <h3 className="text-xs uppercase tracking-widest text-fg-muted">
+        Recent Destination Folders
+      </h3>
+      {recent.length === 0 ? (
+        <p className="mt-2 text-fg-muted">No recent Destination Folders yet.</p>
+      ) : (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {recent.map((folder) => (
+            <li key={folder.path}>
+              <button
+                onClick={() => onChoose({ path: folder.path, name: folder.name })}
+                className="text-accent"
+              >
+                {folder.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

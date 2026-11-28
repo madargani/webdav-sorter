@@ -74,8 +74,8 @@ export default function DirectoryPicker({
   }
 
   // Escape dismisses; ArrowDown/ArrowUp move focus through the folder
-  // rows. Enter is left to the rows' native button behavior: the first
-  // Enter selects the focused row, a second Enter confirms it.
+  // rows. Enter on a focused row confirms that folder immediately
+  // (handled in the row itself); a click only selects.
   function onKeyDown(event) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -93,12 +93,13 @@ export default function DirectoryPicker({
   }
 
   function selectFolder(folder) {
-    const choice = { path: folder.path, name: folder.name };
-    if (selected && selected.path === folder.path) {
-      onConfirm(selected);
-      return;
-    }
-    setSelected(choice);
+    setSelected({ path: folder.path, name: folder.name });
+  }
+
+  // A single Enter on a focused row confirms that folder outright — no
+  // select-then-confirm two-step.
+  function confirmFolder(folder) {
+    onConfirm({ path: folder.path, name: folder.name });
   }
 
   return (
@@ -125,6 +126,7 @@ export default function DirectoryPicker({
             onToggle={toggle}
             onRetry={loadLevel}
             onSelect={selectFolder}
+            onConfirmFolder={confirmFolder}
           />
         </div>
         <div className="mt-3 flex justify-end gap-2">
@@ -143,7 +145,7 @@ export default function DirectoryPicker({
 }
 
 // One browsable level: the children of `path`, each row expanding in place.
-function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect }) {
+function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect, onConfirmFolder }) {
   const level = levels[path];
   if (!level) return null;
   if (level.status === "loading") return <p className="text-fg-muted">Loading folders…</p>;
@@ -167,6 +169,11 @@ function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect }
               data-folder-row
               aria-current={isSelected ? "true" : undefined}
               onClick={() => onSelect(folder)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                onConfirmFolder(folder);
+              }}
               className={
                 isSelected ? "border-border-strong bg-primary text-primary-fg" : "bg-transparent"
               }
@@ -190,6 +197,7 @@ function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect }
                 onToggle={onToggle}
                 onRetry={onRetry}
                 onSelect={onSelect}
+                onConfirmFolder={onConfirmFolder}
               />
             )}
           </li>

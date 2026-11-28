@@ -180,9 +180,9 @@ describe("DirectoryPicker", () => {
     await user.keyboard("{ArrowUp}"); // → Photos
     expect(screen.getByRole("button", { name: "Photos" })).toHaveFocus();
 
-    // Enter selects the focused row; a second Enter confirms it.
+    // A single Enter confirms the focused folder immediately.
     await user.keyboard("{Enter}");
-    await user.keyboard("{Enter}");
+    expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith({ path: "/Photos", name: "Photos" });
   });
 

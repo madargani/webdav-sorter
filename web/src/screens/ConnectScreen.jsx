@@ -6,12 +6,12 @@
 // re-listing the folder, any stored Decisions whose files are gone are
 // dropped and the dropped count is shown explicitly, never silently.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { WebDAVClient } from "../lib/webdav.js";
 import DirectoryPicker from "../components/DirectoryPicker.jsx";
 import { CONNECTION_KEY, createSortie, loadSortie, reconcileDecisions, saveSortie } from "../lib/sortie-store.js";
 import { readJson, writeJson } from "../lib/storage.js";
-import { applyTheme, getStoredTheme, setTheme, THEMES } from "../lib/theme.js";
+import { getStoredTheme, setTheme, THEMES } from "../lib/theme.js";
 
 const DEFAULT_CLIENT_FACTORY = (options) => new WebDAVClient(options);
 
@@ -36,13 +36,10 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resume, setResume] = useState(null); // {decisions, droppedCount} | null
   const [startError, setStartError] = useState(null);
-  // Theme selector (ticket #14): the current choice, applied on render
-  // and updated immediately when the user picks another shipped theme.
+  // Theme selector (ticket #14): reflects the stored choice; changing
+  // it goes straight through setTheme, which applies and persists it.
+  // Applying the stored theme at boot is main.jsx's job — one owner.
   const [theme, setThemeState] = useState(getStoredTheme);
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
 
   function chooseTheme(name) {
     setTheme(name);

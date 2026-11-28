@@ -24,7 +24,7 @@ describe("RecentFolders quick-choose", () => {
   it("offers each Recent Folder as a one-click destination, most-recent first", () => {
     render(<RecentFolders recent={RECENT} onChoose={() => {}} />);
 
-    const region = screen.getByRole("region", { name: /recent folders/i });
+    const region = screen.getByRole("region", { name: /recent destination folders/i });
     const buttons = within(region).getAllByRole("button");
     expect(buttons.map((button) => button.textContent)).toEqual(["2026", "Archive", "Keep"]);
   });
@@ -40,9 +40,11 @@ describe("RecentFolders quick-choose", () => {
     expect(onChoose).toHaveBeenCalledWith({ path: "/Archive", name: "Archive" });
   });
 
-  it("renders nothing when there are no Recent Folders yet", () => {
+  it("shows a muted empty state when there are no Recent Folders yet", () => {
     render(<RecentFolders recent={[]} onChoose={() => {}} />);
 
-    expect(screen.queryByRole("region", { name: /recent folders/i })).not.toBeInTheDocument();
+    const region = screen.getByRole("region", { name: /recent destination folders/i });
+    expect(within(region).getByText(/no recent destination folders yet/i)).toBeInTheDocument();
+    expect(within(region).queryByRole("button")).not.toBeInTheDocument();
   });
 });

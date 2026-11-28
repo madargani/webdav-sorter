@@ -9,8 +9,9 @@
 //   recent       Optional Recent Folders, most-recent first (from the
 //                lib/recent-folders.js store). Rendered by the Sort
 //                screen as the RecentFolders quick-choose (one-click
-//                assign targets, issue #15). Destination-only — never
-//                shown in a Source Folder context.
+//                Destination Folder choices, issue #15).
+//                Destination-only — never shown in a Source Folder
+//                context.
 //   thumbLoaderFactory  Optional createThumbnailLoader stand-in for tests
 //                (mirrors App's clientFactory seam); receives the
 //                connection's credentials.

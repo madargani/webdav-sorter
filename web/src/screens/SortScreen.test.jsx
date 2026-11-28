@@ -385,7 +385,7 @@ describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
     const { onDecide } = renderSort({ recent: RECENT }, { fetchImpl });
 
     await screen.findByRole("region", { name: /photo a\.jpg/i });
-    const quickChoose = screen.getByRole("region", { name: /recent folders/i });
+    const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
     expect(within(quickChoose).getByRole("button", { name: "2026" })).toBeInTheDocument();
     expect(within(quickChoose).getByRole("button", { name: "Archive" })).toBeInTheDocument();
 
@@ -422,13 +422,14 @@ describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
     ]);
   });
 
-  it("shows no Recent Folders section when there are none yet", async () => {
+  it("shows the empty Recent Destination Folders notice when there are none yet", async () => {
     const { fetchImpl } = standardFixtures();
     renderSort({ recent: [] }, { fetchImpl });
 
     await screen.findByRole("region", { name: /photo a\.jpg/i });
 
-    expect(screen.queryByRole("region", { name: /recent folders/i })).not.toBeInTheDocument();
+    const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
+    expect(within(quickChoose).getByText(/no recent destination folders yet/i)).toBeInTheDocument();
   });
 });
 

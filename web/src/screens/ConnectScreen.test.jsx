@@ -182,8 +182,8 @@ describe("ConnectScreen", () => {
       localStorage.setItem(THEME_KEY, JSON.stringify("paper-light"));
       render(<ConnectScreen />);
       expect(screen.getByRole("combobox", { name: /theme/i })).toHaveValue("paper-light");
-      // A launch with a stored choice still lands on the stored theme.
-      expect(document.documentElement.getAttribute("data-theme")).toBe("paper-light");
+      // Applying a stored choice at boot is main.jsx's job, not the
+      // screen's — this screen only reflects the choice in the selector.
 
       localStorage.removeItem(THEME_KEY);
     });
