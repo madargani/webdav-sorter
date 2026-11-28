@@ -164,21 +164,24 @@ describe("WebDAVClient.move", () => {
     expect(init.headers["x-webdav-base"]).toBe(SERVER);
   });
 
-  it.each([412, 409])("reports HTTP %i as a Conflict", async (status) => {
-    const fetchImpl = vi.fn(async () => reply("", status));
+  it("reports HTTP 412 as a Conflict", async () => {
+    const fetchImpl = vi.fn(async () => reply("", 412));
 
     await expect(
       clientWith(fetchImpl).move("/photos/a.jpg", "/archive/a.jpg")
-    ).resolves.toEqual({ ok: false, conflict: true, status });
+    ).resolves.toEqual({ ok: false, conflict: true, status: 412 });
   });
 
-  it("reports other HTTP failures as non-conflict Failures", async () => {
-    const fetchImpl = vi.fn(async () => reply("", 500));
+  it.each([409, 423, 500])(
+    "reports HTTP %i as a non-conflict Failure",
+    async (status) => {
+      const fetchImpl = vi.fn(async () => reply("", status));
 
-    await expect(
-      clientWith(fetchImpl).move("/photos/a.jpg", "/archive/a.jpg")
-    ).resolves.toEqual({ ok: false, conflict: false, status: 500 });
-  });
+      await expect(
+        clientWith(fetchImpl).move("/photos/a.jpg", "/archive/a.jpg")
+      ).resolves.toEqual({ ok: false, conflict: false, status });
+    }
+  );
 
   it("reports a network failure as a Failure rather than throwing", async () => {
     const fetchImpl = vi.fn(async () => {

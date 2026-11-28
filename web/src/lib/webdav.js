@@ -82,9 +82,11 @@ export class WebDAVClient {
 
   /**
    * Move a photo. Resolves with the outcome instead of throwing so a Batch
-   * can continue past a Failure (Q8). `conflict` is true when the
-   * Destination already exists (HTTP 409/412); both files are untouched
-   * because the request always sends `Overwrite: F` (Q7).
+   * can continue past a Failure (Q8). `conflict` is true only for HTTP
+   * 412 (Destination already exists); both files are untouched because
+   * the request always sends `Overwrite: F` (Q7). Everything else —
+   * including 409 (usually a missing intermediate collection), 423,
+   * 5xx, and network errors — is a Failure.
    * @returns {Promise<MoveResult>}
    */
   async move(fromPath, toPath) {
@@ -104,7 +106,7 @@ export class WebDAVClient {
     if (outcome.ok) return { ok: true, conflict: false, status: outcome.status };
     return {
       ok: false,
-      conflict: outcome.status === 409 || outcome.status === 412,
+      conflict: outcome.status === 412,
       status: outcome.status,
     };
   }
