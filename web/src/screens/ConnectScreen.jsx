@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import { WebDAVClient } from "../lib/webdav.js";
+import DirectoryPicker from "../components/DirectoryPicker.jsx";
 import { CONNECTION_KEY, createSortie, loadSortie, reconcileDecisions, saveSortie } from "../lib/sortie-store.js";
 import { readJson, writeJson } from "../lib/storage.js";
 
@@ -29,13 +30,15 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const [username, setUsername] = useState(remembered?.username ?? "");
   const [password, setPassword] = useState("");
   const [sourceFolder, setSourceFolder] = useState(null);
-  const [client, setClient] = useState(null);
   const [browseError, setBrowseError] = useState(null);
-  const [browsing, setBrowsing] = useState(null); // {path, folders} | null
+  const [pickerClient, setPickerClient] = useState(null); // WebDAVClient for the modal
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [resume, setResume] = useState(null); // {decisions, droppedCount} | null
   const [startError, setStartError] = useState(null);
 
-  async function browse() {
+  // Browse… opens the modal DirectoryPicker against a client built from
+  // the typed credentials; the inline browser is gone (ticket #12).
+  function browse() {
     setStartError(null);
     setResume(null);
     if (!validUrl(serverUrl)) return setBrowseError("Enter a valid server URL.");
@@ -43,18 +46,8 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
       return setBrowseError("Enter a username and password to browse the server.");
     }
     setBrowseError(null);
-    const newClient = clientFactory({ serverUrl, username, password });
-    setClient(newClient);
-    await openFolder(newClient, "/");
-  }
-
-  async function openFolder(openClient, path) {
-    try {
-      const entries = await openClient.listFolder(path);
-      setBrowsing({ path, folders: entries.filter((entry) => entry.isFolder) });
-    } catch (error) {
-      setBrowseError(errorMessage(error, path));
-    }
+    setPickerClient(clientFactory({ serverUrl, username, password }));
+    setPickerOpen(true);
   }
 
   async function start() {
@@ -168,14 +161,16 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
             <button onClick={browse}>Browse…</button>
           </p>
           <p>{sourceFolder ? `Source Folder: ${sourceFolder.path}` : "Source Folder: not chosen"}</p>
-          {browsing && !resume && (
-            <FolderBrowser
-              browsing={browsing}
-              onOpen={(path) => openFolder(client, path)}
-              onUse={() => {
-                setSourceFolder({ path: browsing.path, name: folderName(browsing.path) });
-                setBrowsing(null);
+          {pickerOpen && pickerClient && (
+            <DirectoryPicker
+              client={pickerClient}
+              title="Choose the Source Folder"
+              confirmLabel="Set Source Folder"
+              onConfirm={(folder) => {
+                setSourceFolder(folder);
+                setPickerOpen(false);
               }}
+              onCancel={() => setPickerOpen(false)}
             />
           )}
           {browseError && <p role="alert">{browseError}</p>}
@@ -191,24 +186,6 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   );
 }
 
-function FolderBrowser({ browsing, onOpen, onUse }) {
-  const { path, folders } = browsing;
-  return (
-    <div className="border border-border bg-bg-raised p-2 px-4">
-      <h3>{path}</h3>
-      {folders.length === 0 && <p>No subfolders.</p>}
-      <ul>
-        {folders.map((folder) => (
-          <li key={folder.path}>
-            <button onClick={() => onOpen(folder.path)}>{folder.name}</button>
-          </li>
-        ))}
-      </ul>
-      <button onClick={onUse}>Use this folder</button>
-    </div>
-  );
-}
-
 function validUrl(url) {
   try {
     new URL(url);
@@ -216,10 +193,6 @@ function validUrl(url) {
   } catch {
     return false;
   }
-}
-
-function folderName(path) {
-  return path === "/" ? "/" : path.split("/").pop();
 }
 
 function errorMessage(error, path) {

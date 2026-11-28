@@ -48,8 +48,8 @@ describe("App", () => {
     await user.type(screen.getByLabelText(/username/i), "alice");
     await user.type(screen.getByLabelText(/password/i), "secret");
     await user.click(screen.getByRole("button", { name: /browse/i }));
-    await screen.findByRole("heading", { name: /^\/$/ });
-    await user.click(screen.getByRole("button", { name: "Use this folder" }));
+    await screen.findByRole("dialog", { name: /choose the source folder/i });
+    await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
     await user.click(screen.getByRole("button", { name: /start sorting/i }));
 
     await screen.findByRole("heading", { name: "Sorting /" });
@@ -60,8 +60,8 @@ describe("App", () => {
 
 // --- Review round trip (issue #5) -----------------------------------------
 //
-// One listing serves every consumer: the Source Folder "/", the folder
-// browser, and the Destination Folder picker. Thumbnails are stubbed at
+// One listing serves every consumer: the Source Folder "/" and the
+// DirectoryPicker. Thumbnails are stubbed at
 // the global fetch the real loader falls back to (every /thumb miss →
 // no-preview card), so the loader's own contract is untouched.
 
@@ -85,8 +85,8 @@ async function startSortieOnRoot(user) {
   await user.type(screen.getByLabelText(/username/i), "alice");
   await user.type(screen.getByLabelText(/password/i), "secret");
   await user.click(screen.getByRole("button", { name: /browse/i }));
-  await screen.findByRole("heading", { name: /^\/$/ });
-  await user.click(screen.getByRole("button", { name: "Use this folder" }));
+  await screen.findByRole("dialog", { name: /choose the source folder/i });
+  await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
   await user.click(screen.getByRole("button", { name: /start sorting/i }));
   await screen.findByRole("heading", { name: "Sorting /" });
 }
@@ -175,8 +175,8 @@ describe("App execute round trip", () => {
     await user.type(screen.getByLabelText(/username/i), "alice");
     await user.type(screen.getByLabelText(/password/i), "secret");
     await user.click(screen.getByRole("button", { name: /browse/i }));
-    await screen.findByRole("heading", { name: /^\/$/ });
-    await user.click(screen.getByRole("button", { name: "Use this folder" }));
+    await screen.findByRole("dialog", { name: /choose the source folder/i });
+    await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
     await user.click(screen.getByRole("button", { name: /start sorting/i }));
     await screen.findByRole("heading", { name: "Sorting /" });
 

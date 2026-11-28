@@ -65,12 +65,12 @@ async function fillForm(user, { url = SERVER, username = "alice", password = "se
   if (password !== null) await user.type(screen.getByLabelText(/password/i), password);
 }
 
-// Reach the folder browser with a working connection.
-async function openBrowser(user, fetchImpl) {
+// Open the modal DirectoryPicker with a working connection.
+async function openPicker(user, fetchImpl) {
   render(<ConnectScreen clientFactory={(opts) => clientWith(opts, fetchImpl)} />);
   await fillForm(user);
   await user.click(screen.getByRole("button", { name: /browse/i }));
-  await screen.findByRole("heading", { name: /^\/$/ });
+  await screen.findByRole("dialog", { name: /choose the source folder/i });
 }
 
 function clientWith(opts, fetchImpl) {
@@ -119,26 +119,44 @@ describe("ConnectScreen", () => {
     expect(await screen.findByText(/401/i)).toBeInTheDocument();
   });
 
-  it("browses the live tree and drills into folders", async () => {
+  it("opens the modal DirectoryPicker over the screen and drills into folders lazily", async () => {
     const user = userEvent.setup();
-    await openBrowser(user, makeFetch());
+    await openPicker(user, makeFetch());
 
-    await user.click(screen.getByRole("button", { name: "Photos" }));
-    expect(await screen.findByRole("heading", { name: /^\/Photos$/ })).toBeInTheDocument();
-    // Subfolders of /Photos are listed for further drilling.
-    expect(screen.getByRole("button", { name: "nested" })).toBeInTheDocument();
+    // Modal dialog is open with the root's folders listed.
+    expect(screen.getByRole("dialog", { name: /choose the source folder/i })).toHaveAttribute(
+      "aria-modal",
+      "true",
+    );
+    expect(await screen.findByRole("button", { name: "Photos" })).toBeInTheDocument();
+
+    // Expanding a folder loads the next level, one at a time.
+    await user.click(screen.getByRole("button", { name: "Expand Photos" }));
+    expect(await screen.findByRole("button", { name: "nested" })).toBeInTheDocument();
   });
 
-  it("selects the browsed folder as the Source Folder and enables Start", async () => {
+  it("selects the picked folder as the Source Folder and enables Start", async () => {
     const user = userEvent.setup();
-    await openBrowser(user, makeFetch());
+    await openPicker(user, makeFetch());
 
     const start = screen.getByRole("button", { name: /start sorting/i });
     expect(start).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "Use this folder" }));
-    expect(screen.getByText(/source folder: \//i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Photos" }));
+    await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
+    expect(screen.getByText(/source folder: \/photos/i)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(start).toBeEnabled();
+  });
+
+  it("dismisses the picker without changing the Source Folder", async () => {
+    const user = userEvent.setup();
+    await openPicker(user, makeFetch());
+    await screen.findByRole("button", { name: "Photos" });
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/source folder: not chosen/i)).toBeInTheDocument();
   });
 
   describe("starting a Sortie", () => {
@@ -152,8 +170,8 @@ describe("ConnectScreen", () => {
       );
       await fillForm(user);
       await user.click(screen.getByRole("button", { name: /browse/i }));
-      await screen.findByRole("heading", { name: /^\/$/ });
-      await user.click(screen.getByRole("button", { name: "Use this folder" }));
+      await screen.findByRole("dialog", { name: /choose the source folder/i });
+      await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
       await user.click(screen.getByRole("button", { name: /start sorting/i }));
       return onStart;
     }
@@ -202,10 +220,9 @@ describe("ConnectScreen", () => {
       );
       await fillForm(user);
       await user.click(screen.getByRole("button", { name: /browse/i }));
-      await screen.findByRole("heading", { name: /^\/$/ });
+      await screen.findByRole("dialog", { name: /choose the source folder/i });
       await user.click(screen.getByRole("button", { name: "Photos" }));
-      await screen.findByRole("heading", { name: /^\/Photos$/ });
-      await user.click(screen.getByRole("button", { name: "Use this folder" }));
+      await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
       await user.click(screen.getByRole("button", { name: /start sorting/i }));
 
       // One decision kept (a.jpg is listed), one dropped (vanished.jpg).
@@ -241,8 +258,8 @@ describe("ConnectScreen", () => {
       render(<ConnectScreen clientFactory={factory} onStart={onStart} />);
       await fillForm(user, { password: "secret" });
       await user.click(screen.getByRole("button", { name: /browse/i }));
-      await screen.findByRole("heading", { name: /^\/$/ });
-      await user.click(screen.getByRole("button", { name: "Use this folder" }));
+      await screen.findByRole("dialog", { name: /choose the source folder/i });
+      await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
 
       // Credentials edited after browsing: the Sortie must start with a
       // client built from what is typed NOW (App connects with those too).
@@ -264,17 +281,13 @@ describe("ConnectScreen", () => {
       });
       sortie = recordDecision(sortie, "/Photos/a.jpg", { type: "skip" });
 
-      // Browse serves /Photos once; the resume relist then 404s.
-      let photosServed = false;
+      // The modal picker only lists "/" on Browse; the resume relist of
+      // /Photos then 404s.
       const browseServingPhotos = vi.fn(async (url) => {
         if (url === "/dav/" || url === "/dav") {
           return textResponse(
             multistatusXml([{ path: "/Photos", isFolder: true }], "/"),
           );
-        }
-        if (url === "/dav/Photos" && !photosServed) {
-          photosServed = true;
-          return textResponse(multistatusXml([], "/Photos"));
         }
         return textResponse("", { ok: false, status: 404 });
       });
@@ -287,10 +300,9 @@ describe("ConnectScreen", () => {
       );
       await fillForm(user);
       await user.click(screen.getByRole("button", { name: /browse/i }));
-      await screen.findByRole("heading", { name: /^\/$/ });
+      await screen.findByRole("dialog", { name: /choose the source folder/i });
       await user.click(screen.getByRole("button", { name: "Photos" }));
-      await screen.findByRole("heading", { name: /^\/Photos$/ });
-      await user.click(screen.getByRole("button", { name: "Use this folder" }));
+      await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
       await user.click(screen.getByRole("button", { name: /start sorting/i }));
 
       expect(await screen.findByText(/\/Photos.*not found/i)).toBeInTheDocument();
