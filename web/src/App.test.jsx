@@ -159,9 +159,12 @@ const executeFetch = vi.fn(async (url, { method } = {}) => {
 });
 
 describe("App execute round trip", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
 
-  it("executes the Batch after Confirm and reaches Complete when it finishes", async () => {
+  it("executes the Batch after Confirm, reports it on Complete, and returns home", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
     const user = userEvent.setup();
 
@@ -187,12 +190,25 @@ describe("App execute round trip", () => {
     await user.click(screen.getByRole("button", { name: /confirm & execute/i }));
 
     // One Move queued: it runs through the client's move (Overwrite: F)
-    // and the machine advances to the Complete stub.
-    await screen.findByText(/\[completion status\]/i);
+    // and the machine advances to the Complete screen, which settles the
+    // Sortie (no Failures) and reports the success.
+    await screen.findByRole("heading", { name: /sortie complete/i });
+    expect(screen.getByText(/moved 1/i)).toBeInTheDocument();
     const move = executeFetch.mock.calls.find(([, options]) => options?.method === "MOVE");
     expect(move).toBeTruthy();
     expect(move[0]).toBe("/dav/a.jpg");
     expect(move[1].headers.Overwrite).toBe("F");
     expect(move[1].headers.Destination).toBe("http://dav.test/Archive/a.jpg");
+    // Settled: the stored Sortie is gone and Archive is now recent.
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("webdav-sorter:sortie:"))).toEqual([]);
+    const recent = JSON.parse(
+      localStorage.getItem("webdav-sorter:recent:v1:http://dav.test"),
+    );
+    expect(recent.map((entry) => entry.path)).toEqual(["/Archive"]);
+
+    // Return to home: connect screen, fresh state for the next Sortie.
+    await user.click(screen.getByRole("button", { name: /return to home/i }));
+    await screen.findByRole("heading", { name: "Connect" });
+    expect(screen.queryByRole("heading", { name: /sortie complete/i })).not.toBeInTheDocument();
   });
 });
