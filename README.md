@@ -20,3 +20,51 @@ npm install
 npm run dev:server   # proxy on :3001
 npm run dev:web      # vite on :5173, proxies /dav and /thumb to :3001
 ```
+
+### Local WebDAV server
+
+A reproducible WebDAV server with seed photos lives in `docker-compose.yml`
+(rclone, pinned to `rclone/rclone:1.68.1`). It is a real server, not a mock:
+`MOVE` and `Overwrite: F` behave as the app expects.
+
+```sh
+docker compose up -d     # start, http://localhost:8080
+docker compose down -v   # stop and remove the stack
+```
+
+- URL: `http://localhost:8080/` (WebDAV root; source folder is `/photos/`)
+- Credentials: `dev` / `devpass`
+- Port override: `WEBDAV_PORT=8081 docker compose up -d`
+- The host folder `devdata/` is bind-mounted read/write, so `MOVE`s are
+  visible on disk.
+
+Seed layout under `devdata/photos/`:
+
+```
+photos/
+  IMG_0001.jpg      real JPEG
+  IMG_0002.png      real PNG
+  IMG_0003.webp     real WebP
+  IMG_0004.heic     HEIC placeholder (format-routing case)
+  IMG_0005.dng      RAW placeholder — no-preview card
+  notes.txt         non-photo, for filter verification
+  keep/             existing destination
+  trips/            existing destination
+    IMG_0101.jpg
+    2024/
+      IMG_0102.jpg
+```
+
+The HEIC and RAW files are small placeholders; the RAW is deliberately not
+decodable and is the no-preview case from the glossary.
+
+Run the end-to-end smoke test (starts compose, waits for readiness, checks
+PROPFIND Depth: 1, asserts a `MOVE` with `Overwrite: F` onto an existing
+filename fails with `412`, asserts a free-filename `MOVE` succeeds, then
+always tears down with `docker compose down -v`):
+
+```sh
+./scripts/dev-webdav-smoke.sh
+```
+
+It is idempotent and leaves the seed folder untouched.
