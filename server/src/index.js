@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
+import { evictThumbCache } from "./thumb-cache.js";
 
 const PORT = Number(process.env.PORT ?? 3001);
 const THUMB_DIR = process.env.THUMB_DIR ?? ".cache/thumbs";
@@ -131,7 +132,10 @@ const server = http.createServer(async (req, res) => {
         .webp({ quality: 80 })
         .toBuffer();
       await writeFile(cachePath, thumb);
-      // TODO: enforce THUMB_MAX_BYTES by evicting oldest thumbnails.
+      // Best-effort: a cache-GC failure must not fail the thumbnail.
+      await evictThumbCache({ dir: THUMB_DIR, maxBytes: THUMB_MAX_BYTES }).catch((err) =>
+        console.error("thumb cache eviction failed:", err),
+      );
       res.writeHead(200, { "content-type": "image/webp", "content-length": thumb.length });
       return res.end(thumb);
     }
