@@ -1,0 +1,12 @@
+{
+  "name": "@webdav-sorter/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "sharp": "^0.33.5"
+  }
+}
