@@ -10,4 +10,9 @@ export default defineConfig({
       "/thumb": "http://localhost:3001",
     },
   },
+  // The WebDAV client parses multistatus XML with the browser's DOMParser,
+  // so tests need a DOM implementation.
+  test: {
+    environment: "jsdom",
+  },
 });
