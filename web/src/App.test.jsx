@@ -140,3 +140,59 @@ describe("App review round trip", () => {
     expect(within(rowA).queryByText("Skip")).not.toBeInTheDocument();
   });
 });
+
+// --- Execute Batch round trip (issue #6) ------------------------------------
+//
+// Full machine pass: connect → sort → review → execute → complete. The
+// Batch runner is the real runBatch at its default client-move seam, so
+// this verifies App's wiring — Decisions reach the Batch, results reach
+// the Complete transition — not Batch logic (covered in batch.test.js).
+
+const executeFetch = vi.fn(async (url, { method } = {}) => {
+  if (method === "MOVE") {
+    return { ok: true, status: 201, text: async () => "" };
+  }
+  if (url === "/dav" || url === "/dav/") {
+    return { ok: true, status: 207, text: async () => PHOTOS_ROOT_XML };
+  }
+  throw new Error(`no fixture for ${url}`);
+});
+
+describe("App execute round trip", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("executes the Batch after Confirm and reaches Complete when it finishes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
+    const user = userEvent.setup();
+
+    render(
+      <App clientFactory={(options) => new WebDAVClient({ ...options, fetchImpl: executeFetch })} />,
+    );
+    await user.type(screen.getByLabelText(/server url/i), "http://dav.test/");
+    await user.type(screen.getByLabelText(/username/i), "alice");
+    await user.type(screen.getByLabelText(/password/i), "secret");
+    await user.click(screen.getByRole("button", { name: /browse/i }));
+    await screen.findByRole("heading", { name: /^\/$/ });
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
+    await user.click(screen.getByRole("button", { name: /start sorting/i }));
+    await screen.findByRole("heading", { name: "Sorting /" });
+
+    // a.jpg → Archive, b.jpg → Skip (implicit Done → Review).
+    await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
+    await user.click(await screen.findByRole("button", { name: "Choose Archive" }));
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await screen.findByRole("heading", { name: /review decisions/i });
+
+    await user.click(screen.getByRole("button", { name: /confirm & execute/i }));
+
+    // One Move queued: it runs through the client's move (Overwrite: F)
+    // and the machine advances to the Complete stub.
+    await screen.findByText(/\[completion status\]/i);
+    const move = executeFetch.mock.calls.find(([, options]) => options?.method === "MOVE");
+    expect(move).toBeTruthy();
+    expect(move[0]).toBe("/dav/a.jpg");
+    expect(move[1].headers.Overwrite).toBe("F");
+    expect(move[1].headers.Destination).toBe("http://dav.test/Archive/a.jpg");
+  });
+});
