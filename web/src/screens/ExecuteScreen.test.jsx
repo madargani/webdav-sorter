@@ -59,6 +59,15 @@ describe("Execute screen progress", () => {
     expect(screen.getByText(/0 of 2/i)).toBeInTheDocument();
   });
 
+  it("shows the percent as its own readout alongside the count", async () => {
+    const { runner } = scriptedRunner([[1, 2]]);
+    render(
+      <ExecuteScreen client={CLIENT} decisions={DECISIONS} onFinished={vi.fn()} batchRunner={runner} />,
+    );
+
+    expect(screen.getByText(/^50%$/)).toBeInTheDocument();
+  });
+
   it("updates the count once per file as the Batch proceeds", async () => {
     // One step at a time: a script ending mid-Batch leaves that count on
     // screen (state updates settle; intermediate frames batch).

@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createSortie, saveSortie, recordDecision, CONNECTION_KEY } from "../lib/sortie-store.js";
+import { DEFAULT_THEME, THEMES, THEME_KEY } from "../lib/theme.js";
 import { WebDAVClient } from "../lib/webdav.js";
 import ConnectScreen from "../screens/ConnectScreen.jsx";
 
@@ -157,6 +158,35 @@ describe("ConnectScreen", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText(/source folder: not chosen/i)).toBeInTheDocument();
+  });
+
+  describe("theme selector (ticket #14)", () => {
+    it("offers the three shipped themes", () => {
+      render(<ConnectScreen />);
+      const selector = screen.getByRole("combobox", { name: /theme/i });
+      for (const theme of THEMES) {
+        expect(screen.getByRole("option", { name: theme.label })).toBeInTheDocument();
+      }
+      expect(selector).toBeInTheDocument();
+    });
+
+    it("selecting a theme applies it to the document root and persists it", async () => {
+      const user = userEvent.setup();
+      render(<ConnectScreen />);
+      await user.selectOptions(screen.getByRole("combobox", { name: /theme/i }), "amber-dark");
+      expect(document.documentElement.getAttribute("data-theme")).toBe("amber-dark");
+      expect(JSON.parse(localStorage.getItem(THEME_KEY))).toBe("amber-dark");
+    });
+
+    it("shows the stored theme as the selected choice on render", () => {
+      localStorage.setItem(THEME_KEY, JSON.stringify("paper-light"));
+      render(<ConnectScreen />);
+      expect(screen.getByRole("combobox", { name: /theme/i })).toHaveValue("paper-light");
+      // A launch with a stored choice still lands on the stored theme.
+      expect(document.documentElement.getAttribute("data-theme")).toBe("paper-light");
+
+      localStorage.removeItem(THEME_KEY);
+    });
   });
 
   describe("starting a Sortie", () => {

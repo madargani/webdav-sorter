@@ -6,11 +6,12 @@
 // re-listing the folder, any stored Decisions whose files are gone are
 // dropped and the dropped count is shown explicitly, never silently.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { WebDAVClient } from "../lib/webdav.js";
 import DirectoryPicker from "../components/DirectoryPicker.jsx";
 import { CONNECTION_KEY, createSortie, loadSortie, reconcileDecisions, saveSortie } from "../lib/sortie-store.js";
 import { readJson, writeJson } from "../lib/storage.js";
+import { applyTheme, getStoredTheme, setTheme, THEMES } from "../lib/theme.js";
 
 const DEFAULT_CLIENT_FACTORY = (options) => new WebDAVClient(options);
 
@@ -35,6 +36,18 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resume, setResume] = useState(null); // {decisions, droppedCount} | null
   const [startError, setStartError] = useState(null);
+  // Theme selector (ticket #14): the current choice, applied on render
+  // and updated immediately when the user picks another shipped theme.
+  const [theme, setThemeState] = useState(getStoredTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  function chooseTheme(name) {
+    setTheme(name);
+    setThemeState(name);
+  }
 
   // Browse… opens the modal DirectoryPicker against a client built from
   // the typed credentials; the inline browser is gone (ticket #12).
@@ -155,6 +168,22 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
+            </label>
+          </p>
+          <p>
+            <label>
+              Theme{" "}
+              <select
+                aria-label="Theme"
+                value={theme}
+                onChange={(event) => chooseTheme(event.target.value)}
+              >
+                {THEMES.map((shipped) => (
+                  <option key={shipped.name} value={shipped.name}>
+                    {shipped.label}
+                  </option>
+                ))}
+              </select>
             </label>
           </p>
           <p>

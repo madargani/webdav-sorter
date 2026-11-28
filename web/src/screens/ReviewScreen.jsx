@@ -34,12 +34,19 @@ export default function ReviewScreen({
   const rows = Object.entries(decisions);
 
   return (
-    <section>
-      <h2>Review Decisions</h2>
+    <section className="space-y-4">
+      <header className="border-b border-border pb-2">
+        <h2 className="text-base font-bold uppercase tracking-widest text-fg-bright">
+          Review Decisions
+        </h2>
+        <p className="text-sm text-fg-muted">
+          {rows.length === 0 ? "0 Decisions" : `${rows.length} Decisions`}
+        </p>
+      </header>
       {rows.length === 0 ? (
-        <p>No Decisions yet.</p>
+        <p className="border border-border bg-bg-raised p-4 text-fg-muted">No Decisions yet.</p>
       ) : (
-        <ul className="list-none p-0">
+        <ul className="list-none space-y-2 p-0">
           {rows.map(([path, decision]) => (
             <Row
               key={path}
@@ -51,11 +58,15 @@ export default function ReviewScreen({
           ))}
         </ul>
       )}
-      <p>
-        <button onClick={onConfirm} disabled={rows.length === 0}>
+      <footer className="border-t border-border pt-4">
+        <button
+          onClick={onConfirm}
+          disabled={rows.length === 0}
+          className="px-4 py-2 uppercase tracking-widest bg-primary text-primary-fg"
+        >
           Confirm &amp; execute
         </button>
-      </p>
+      </footer>
     </section>
   );
 }
@@ -93,14 +104,26 @@ function Row({ path, decision, loadThumbnail, onReopen }) {
 
   return (
     <li className="flex items-center gap-3 border border-border bg-bg-raised p-2">
-      {thumbUrl === undefined && <span>Loading preview…</span>}
-      {thumbUrl === null && <span role="status">No preview available.</span>}
-      {typeof thumbUrl === "string" && (
-        <img src={thumbUrl} alt={name} className="h-16 w-16 object-cover" />
+      {thumbUrl === undefined && <span className="text-fg-muted">Loading preview…</span>}
+      {thumbUrl === null && (
+        <span role="status" className="text-warning">
+          No preview available.
+        </span>
       )}
-      <span>{name}</span>
-      <span>{decision.type === "move" ? `→ ${decision.destination.name}` : "Skip"}</span>
-      <button onClick={() => onReopen(path)}>Reopen {name}</button>
+      {typeof thumbUrl === "string" && (
+        <img
+          src={thumbUrl}
+          alt={name}
+          className="h-16 w-16 shrink-0 border border-border-strong object-cover"
+        />
+      )}
+      <span className="min-w-0 flex-1 truncate text-fg-bright">{name}</span>
+      <span className="min-w-0 flex-1 truncate text-accent">
+        {decision.type === "move" ? `→ ${decision.destination.name}` : "Skip"}
+      </span>
+      <button onClick={() => onReopen(path)} className="shrink-0">
+        Reopen {name}
+      </button>
     </li>
   );
 }

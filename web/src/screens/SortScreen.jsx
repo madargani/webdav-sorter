@@ -6,8 +6,12 @@
 //   connection   {serverUrl, username, password} — in-memory credentials
 //                (never persisted), used for authorized /thumb fetches.
 //   sourceFolder {path, name}
-//   recent       Optional Recent Folders, most-recent first, shown inside
-//                the FolderPicker.
+//   recent       Optional Recent Folders, most-recent first (from the
+//                lib/recent-folders.js store). Rendered by the Sort
+//                screen in two destination-only places: as the
+//                RecentFolders quick-choose (one-click assign targets,
+//                issue #15) and inside the FolderPicker. Never shown in
+//                a Source Folder context.
 //   thumbLoaderFactory  Optional createThumbnailLoader stand-in for tests
 //                (mirrors App's clientFactory seam); receives the
 //                connection's credentials.
@@ -38,6 +42,7 @@ import {
 } from "../lib/sortie-machine.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
 import FolderPicker from "./FolderPicker.jsx";
+import RecentFolders from "./RecentFolders.jsx";
 
 // Horizontal pixels the card must travel to count as a swipe (issue #3's
 // swipe UI). Below this the drag is treated as no gesture at all.
@@ -176,6 +181,13 @@ export default function SortScreen({
             photo={photo}
             loadThumbnail={loadThumbnail}
             onSwipeLeft={() => onDecide(photo.path, { type: "skip" })}
+          />
+          {/* Quick-choose (issue #15): one-click Destination Folder Decisions
+            * without opening the picker. Destination-only — never rendered in
+            * a Source Folder context; choosing never refreshes the list. */}
+          <RecentFolders
+            recent={recent}
+            onChoose={(destination) => onDecide(photo.path, { type: "move", destination })}
           />
           <p>
             <button onClick={() => onRevoke(backTarget.path)} disabled={!backTarget}>
