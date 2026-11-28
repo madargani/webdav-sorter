@@ -12,7 +12,7 @@
 //                 re-batch's Move.
 //   batchRunner   Injectable runBatch stand-in for tests (mirrors
 //                 ExecuteScreen's seam).
-//   deps          Injectable store functions, for tests:
+//   stores        Injectable store functions, for tests:
 //                 {clearSortie, recordRecentFolders}.
 //   onReturnHome  () — App resets its state and shows the connect
 //                 screen (URL/username remembered per issue #2,
@@ -27,13 +27,17 @@ import { recordRecentFolders } from "../lib/recent-folders.js";
 
 const EMPTY_REPORT = { results: [], succeeded: 0, failed: 0, conflicts: 0 };
 
+// Module-level so the default prop never changes identity: the settling
+// effect depends on `stores` and must not re-run on every render.
+const DEFAULT_STORES = { clearSortie, recordRecentFolders };
+
 export default function CompleteScreen({
   results,
   baseUrl,
   sourcePath,
   client,
   batchRunner = runBatch,
-  deps = { clearSortie, recordRecentFolders },
+  stores = DEFAULT_STORES,
   onReturnHome,
 }) {
   // The report shown; retries fold their re-batch into it.
@@ -44,14 +48,13 @@ export default function CompleteScreen({
   // successful Moves (queue order; zero successes refreshes nothing)
   // and clear the stored Sortie once no retryable Failures remain —
   // Conflicts are terminal, so a conflicts-only Batch still settles.
-  // Both stores are idempotent, so StrictMode's double effect is safe.
   useEffect(() => {
     const destinations = report.results
       .filter((result) => result.ok)
       .map((result) => result.destination);
-    if (destinations.length > 0) deps.recordRecentFolders(baseUrl, destinations);
-    if (report.failed === 0) deps.clearSortie(baseUrl, sourcePath);
-  }, [report, baseUrl, sourcePath, deps]);
+    if (destinations.length > 0) stores.recordRecentFolders(baseUrl, destinations);
+    if (report.failed === 0) stores.clearSortie(baseUrl, sourcePath);
+  }, [report, baseUrl, sourcePath, stores]);
 
   /** Re-run only the failed Moves (Conflicts excluded). */
   async function handleRetryFailed() {

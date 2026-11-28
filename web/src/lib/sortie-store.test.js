@@ -6,6 +6,7 @@ import {
   loadSortie,
   clearSortie,
   recordDecision,
+  revokeDecision,
   reconcileDecisions,
   sortieKey,
 } from "./sortie-store.js";
@@ -129,6 +130,21 @@ describe("recordDecision", () => {
     });
     sortie = recordDecision(sortie, "Photos/a.jpg", { type: "skip" });
     expect(loadSortie(SERVER, "/Photos").decisions["Photos/a.jpg"].type).toBe("skip");
+  });
+});
+
+describe("revokeDecision", () => {
+  it("removes one path's Decision and persists it synchronously", () => {
+    let sortie = createSortie({ baseUrl: SERVER, username: "a", sourceFolder: { path: "/Photos", name: "Photos" } });
+    sortie = recordDecision(sortie, "Photos/a.jpg", { type: "skip" });
+    sortie = recordDecision(sortie, "Photos/b.jpg", { type: "skip" });
+
+    const updated = revokeDecision(sortie, "Photos/a.jpg");
+
+    expect(updated.decisions["Photos/a.jpg"]).toBeUndefined();
+    expect(updated.decisions["Photos/b.jpg"].type).toBe("skip");
+    expect(loadSortie(SERVER, "/Photos").decisions).toEqual(updated.decisions);
+    expect(new Date(updated.updatedAt).toString()).not.toBe("Invalid Date");
   });
 });
 

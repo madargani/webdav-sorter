@@ -21,8 +21,11 @@
 //                its Decision (a new Decision there replaces it). Cleared
 //                by the parent once the user decides that photo again.
 //   onDecide     (path, decision) — decision is {type:"skip"} or
-//                {type:"move", destination:{path,name}}.
-//   onRevoke     (path) — Back: delete that photo's Decision.
+//                {type:"move", destination:{path,name}}. Reached via the
+//                Skip button, a leftward swipe on the photo card, or the
+//                → key.
+//   onRevoke     (path) — Back: delete that photo's Decision, via the
+//                Back button or the ← key.
 //   onDone       () — Done pressed, or every photo decided (implicit
 //                Done). Unseen photos stay undecided = Skip semantics.
 
@@ -35,6 +38,10 @@ import {
 } from "../lib/sortie-machine.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
 import FolderPicker from "./FolderPicker.jsx";
+
+// Horizontal pixels the card must travel to count as a swipe (issue #3's
+// swipe UI). Below this the drag is treated as no gesture at all.
+const SWIPE_THRESHOLD_PX = 50;
 
 export default function SortScreen({
   client,
@@ -98,6 +105,23 @@ export default function SortScreen({
     }
   }, [photos, decisions, onDone, focusedPhoto]);
 
+  // Keyboard complements the buttons (issue #3): → is Skip, ← is Back.
+  // The reducer stays the seam — both go through onDecide / onRevoke.
+  useEffect(() => {
+    if (!photo || picking) return undefined;
+    function onKeyDown(event) {
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        onDecide(photo.path, { type: "skip" });
+      } else if (event.key === "ArrowLeft" && backTarget) {
+        event.preventDefault();
+        onRevoke(backTarget.path);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [photo, backTarget, picking, onDecide, onRevoke]);
+
   if (listError) {
     return (
       <section>
@@ -148,7 +172,11 @@ export default function SortScreen({
           <p>
             Photo {photos.indexOf(photo) + 1} of {photos.length}
           </p>
-          <PhotoCard photo={photo} loadThumbnail={loadThumbnail} />
+          <PhotoCard
+            photo={photo}
+            loadThumbnail={loadThumbnail}
+            onSwipeLeft={() => onDecide(photo.path, { type: "skip" })}
+          />
           <p>
             <button onClick={() => onRevoke(backTarget.path)} disabled={!backTarget}>
               Back
@@ -170,9 +198,12 @@ export default function SortScreen({
 
 // One photo, its thumbnail (or no-preview card with filename and size).
 // The object URL is released whenever the photo changes or unmounts.
-function PhotoCard({ photo, loadThumbnail }) {
+// A horizontal drag on the card is the swipe UI (issue #3): a leftward
+// swipe past SWIPE_THRESHOLD_PX records a Skip via onSwipeLeft.
+function PhotoCard({ photo, loadThumbnail, onSwipeLeft = () => {} }) {
   // undefined = loading, null = no preview, string = object URL
   const [thumbUrl, setThumbUrl] = useState(undefined);
+  const swipeStart = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -193,7 +224,22 @@ function PhotoCard({ photo, loadThumbnail }) {
   }, [photo.path, photo.etag, loadThumbnail]);
 
   return (
-    <section aria-label={`Photo ${photo.name}`} style={{ border: "1px solid #ccc", padding: "1rem" }}>
+    <section
+      aria-label={`Photo ${photo.name}`}
+      style={{ border: "1px solid #ccc", padding: "1rem", touchAction: "pan-y" }}
+      onPointerDown={(event) => {
+        swipeStart.current = event.clientX;
+      }}
+      onPointerUp={(event) => {
+        if (swipeStart.current == null) return;
+        const dx = event.clientX - swipeStart.current;
+        swipeStart.current = null;
+        if (dx <= -SWIPE_THRESHOLD_PX) onSwipeLeft();
+      }}
+      onPointerCancel={() => {
+        swipeStart.current = null;
+      }}
+    >
       {thumbUrl === undefined && <p>Loading preview…</p>}
       {thumbUrl === null && <p role="status">No preview available.</p>}
       {typeof thumbUrl === "string" && (

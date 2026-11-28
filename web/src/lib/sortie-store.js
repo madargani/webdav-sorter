@@ -78,6 +78,18 @@ export function recordDecision(sortie, path, decision) {
 }
 
 /**
+ * Remove one photo's Decision (Back on the Sort screen), persisting the
+ * change synchronously like recordDecision. Returns the updated Sortie.
+ */
+export function revokeDecision(sortie, path) {
+  const decisions = { ...sortie.decisions };
+  delete decisions[path];
+  const updated = { ...sortie, decisions, updatedAt: new Date().toISOString() };
+  saveSortie(updated);
+  return updated;
+}
+
+/**
  * Drop stored Decisions whose files are no longer in the Source Folder.
  * Decisions for still-present paths are kept even if their content
  * changed; the caller decides what to do about the dropped ones.

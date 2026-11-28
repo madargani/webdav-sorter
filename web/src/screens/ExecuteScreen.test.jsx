@@ -8,7 +8,8 @@
 
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, act } from "@testing-library/react";
+import { StrictMode } from "react";
+import { render, screen, cleanup, act, waitFor } from "@testing-library/react";
 import ExecuteScreen from "./ExecuteScreen.jsx";
 
 const CLIENT = { move: vi.fn(async () => ({ ok: true, conflict: false, status: 201 })) };
@@ -84,6 +85,42 @@ describe("Execute screen progress", () => {
     expect(screen.getByText(/2 of 2/i)).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
     expect(screen.queryByText(/in progress/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Execute screen StrictMode re-mount", () => {
+  it("cancels the first effect run's Batch and completes exactly one on re-mount", async () => {
+    // StrictMode (main.jsx) mounts, unmounts, remounts in development: the
+    // first effect run's Batch must be cancelled by its cleanup, and the
+    // re-mount's Batch is the one that finishes and calls onFinished.
+    const runs = [];
+    const runner = vi.fn(() => {
+      let resolveBatch;
+      const batch = new Promise((resolve) => (resolveBatch = resolve));
+      runs.push({ batch, finish: (results) => resolveBatch(results ?? RESULTS) });
+      return batch;
+    });
+    const onFinished = vi.fn();
+    render(
+      <StrictMode>
+        <ExecuteScreen client={CLIENT} decisions={DECISIONS} onFinished={onFinished} batchRunner={runner} />
+      </StrictMode>,
+    );
+
+    // StrictMode's double effect (mount → cleanup → mount): two runs
+    // start, the first cancelled by its own cleanup.
+    await waitFor(() => expect(runner).toHaveBeenCalledTimes(2));
+
+    // The cancelled run's results must never surface.
+    runs[0].finish(RESULTS);
+    await act(async () => {});
+    expect(onFinished).not.toHaveBeenCalled();
+
+    runs[1].finish(RESULTS);
+    await act(async () => {});
+
+    expect(onFinished).toHaveBeenCalledTimes(1);
+    expect(onFinished).toHaveBeenCalledWith(RESULTS);
   });
 });
 

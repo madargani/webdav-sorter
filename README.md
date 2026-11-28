@@ -56,7 +56,11 @@ photos/
 ```
 
 The HEIC and RAW files are small placeholders; the RAW is deliberately not
-decodable and is the no-preview case from the glossary.
+decodable and is the no-preview case from the glossary. The HEIC seed is
+also a placeholder: sharp's prebuilt libvips can decode HEIC but has no
+HEIC encoder, so a valid sample can't be generated here. That's acceptable
+because the UI treats a thumbnail error as a no-preview card, so the HEIC
+file still exercises the format-routing path end-to-end.
 
 Run the end-to-end smoke test (starts compose, waits for readiness, checks
 PROPFIND Depth: 1, asserts a `MOVE` with `Overwrite: F` onto an existing
