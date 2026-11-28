@@ -22,11 +22,14 @@ export default function RecentFolders({ recent = [], onChoose }) {
   if (recent.length === 0) return null;
   return (
     <section aria-label="Recent folders" className="border border-border bg-bg-raised p-3">
-      <h3 className="text-fg-muted">Recent folders</h3>
+      <h3 className="text-xs uppercase tracking-widest text-fg-muted">Recent folders</h3>
       <ul className="mt-2 flex flex-wrap gap-2">
         {recent.map((folder) => (
           <li key={folder.path}>
-            <button onClick={() => onChoose({ path: folder.path, name: folder.name })}>
+            <button
+              onClick={() => onChoose({ path: folder.path, name: folder.name })}
+              className="text-accent"
+            >
               {folder.name}
             </button>
           </li>

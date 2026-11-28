@@ -126,11 +126,15 @@ export default function SortScreen({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [photo, backTarget, picking, onDecide, onRevoke]);
 
+  // Terminal chrome (spec #10, ticket #16): the same boxy monospace
+  // vocabulary as Review/Execute/Complete — bg-bg-raised bordered panels,
+  // fg-bright titles, fg-muted chrome text, warning for the no-preview
+  // state, and primary reserved for the screen's terminal action (Done).
   if (listError) {
     return (
-      <section>
-        <h2>Sorting {sourceFolder.path}</h2>
-        <p role="alert">
+      <section className="mx-auto flex w-full max-w-md flex-col gap-4">
+        <h2 className="text-lg text-fg-bright">Sorting {sourceFolder.path}</h2>
+        <p role="alert" className="border border-danger bg-bg-raised p-3 text-danger">
           Couldn’t list {sourceFolder.path}.{" "}
           <button onClick={list}>Retry</button>
         </p>
@@ -140,18 +144,22 @@ export default function SortScreen({
 
   if (!photos) {
     return (
-      <section>
-        <h2>Sorting {sourceFolder.path}</h2>
-        <p>Loading photos…</p>
+      <section className="mx-auto flex w-full max-w-md flex-col gap-4">
+        <h2 className="text-lg text-fg-bright">Sorting {sourceFolder.path}</h2>
+        <p className="text-fg-muted">Loading photos…</p>
       </section>
     );
   }
 
   return (
-    <section>
-      <h2>Sorting {sourceFolder.path}</h2>
+    <section className="mx-auto flex w-full max-w-md flex-col gap-4">
+      <header className="border-b border-border pb-2">
+        <h2 className="text-base font-bold uppercase tracking-widest text-fg-bright">
+          Sorting {sourceFolder.path}
+        </h2>
+      </header>
       {droppedCount > 0 && (
-        <p role="status">
+        <p role="status" className="border border-warning bg-bg-raised p-3 text-warning">
           {droppedCount} saved {droppedCount === 1 ? "Decision was" : "Decisions were"}{" "}
           dropped — {droppedCount === 1 ? "that file is" : "those files are"} no longer in
           the Source Folder.
@@ -159,7 +167,7 @@ export default function SortScreen({
       )}
       {photo ? (
         <>
-          <p>
+          <p className="text-fg-muted">
             Photo {photos.indexOf(photo) + 1} of {photos.length}
           </p>
           <PhotoCard
@@ -174,19 +182,38 @@ export default function SortScreen({
             recent={recent}
             onChoose={(destination) => onDecide(photo.path, { type: "move", destination })}
           />
-          <p>
+          <footer className="flex flex-wrap gap-2 border-t border-border pt-4">
             <button onClick={() => onRevoke(backTarget.path)} disabled={!backTarget}>
               Back
-            </button>{" "}
-            <button onClick={() => onDecide(photo.path, { type: "skip" })}>Skip</button>{" "}
-            <button onClick={() => setPicking(true)}>Choose destination folder…</button>{" "}
-            <button onClick={onDone}>Done</button>
-          </p>
+            </button>
+            <button
+              onClick={() => onDecide(photo.path, { type: "skip" })}
+              className="text-accent"
+            >
+              Skip
+            </button>
+            <button onClick={() => setPicking(true)}>Choose destination folder…</button>
+            <button
+              onClick={onDone}
+              className="ml-auto px-4 py-2 uppercase tracking-widest bg-primary text-primary-fg"
+            >
+              Done
+            </button>
+          </footer>
         </>
       ) : (
         <>
-          <p>No photos to sort.</p>
-          <button onClick={onDone}>Done</button>
+          <p className="border border-border bg-bg-raised p-4 text-fg-muted">
+            No photos to sort.
+          </p>
+          <footer className="border-t border-border pt-4">
+            <button
+              onClick={onDone}
+              className="px-4 py-2 uppercase tracking-widest bg-primary text-primary-fg"
+            >
+              Done
+            </button>
+          </footer>
         </>
       )}
       {/* Destination flavor of the shared DirectoryPicker modal (ticket
@@ -238,7 +265,7 @@ function PhotoCard({ photo, loadThumbnail, onSwipeLeft = () => {} }) {
   return (
     <section
       aria-label={`Photo ${photo.name}`}
-      className="touch-pan-y border border-border bg-bg-raised p-4"
+      className="touch-pan-y flex flex-col gap-2 border border-border bg-bg-raised p-4"
       onPointerDown={(event) => {
         swipeStart.current = event.clientX;
       }}
@@ -252,21 +279,25 @@ function PhotoCard({ photo, loadThumbnail, onSwipeLeft = () => {} }) {
         swipeStart.current = null;
       }}
     >
-      {thumbUrl === undefined && <p>Loading preview…</p>}
-      {thumbUrl === null && <p role="status">No preview available.</p>}
+      {thumbUrl === undefined && <p className="text-fg-muted">Loading preview…</p>}
+      {thumbUrl === null && (
+        <p role="status" className="text-warning">
+          No preview available.
+        </p>
+      )}
       {typeof thumbUrl === "string" && (
         <img
           src={thumbUrl}
           alt={photo.name}
-          className="max-w-full"
+          className="max-w-full self-start border border-border-strong"
           onError={() => {
             URL.revokeObjectURL(thumbUrl);
             setThumbUrl(null);
           }}
         />
       )}
-      <h3>{photo.name}</h3>
-      <p>{formatBytes(photo.size)}</p>
+      <h3 className="break-all text-fg-bright">{photo.name}</h3>
+      <p className="text-fg-muted">{formatBytes(photo.size)}</p>
     </section>
   );
 }
