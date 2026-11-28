@@ -73,44 +73,56 @@ export default function CompleteScreen({
   const conflictResults = report.results.filter((result) => !result.ok && result.conflict);
 
   return (
-    <section>
-      <h2>Sortie complete</h2>
-      <p>Moved {succeeded}</p>
+    <section className="mx-auto flex w-full max-w-md flex-col gap-4">
+      <h2 className="text-lg text-fg-bright">Sortie complete</h2>
 
-      <h3>
-        Failures {failed > 0 && `(${failed})`} — retryable
-      </h3>
-      {failed === 0 ? (
-        <p>None</p>
-      ) : (
-        <ul aria-label="Failures">
-          {failures.map((result) => (
-            <li key={result.path}>
-              {result.path} → {result.destination?.name}
-            </li>
-          ))}
-        </ul>
-      )}
-      {failed > 0 && (
-        <button type="button" onClick={handleRetryFailed} disabled={retrying}>
-          Retry failed
-        </button>
-      )}
+      {/* Succeeded Moves: the success slot. */}
+      <p className="text-success">
+        <span aria-hidden="true">✓ </span>Moved {succeeded}
+      </p>
 
-      <h3>
-        Conflicts {conflicts > 0 && `(${conflicts})`} — both files untouched
-      </h3>
-      {conflicts === 0 ? (
-        <p>None</p>
-      ) : (
-        <ul aria-label="Conflicts">
-          {conflictResults.map((result) => (
-            <li key={result.path}>
-              {result.path} → {result.destination?.name} — both files untouched
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* Retryable Failures: the warning slot. */}
+      <div className="border border-border bg-bg-raised p-3">
+        <h3 className="text-warning">
+          <span aria-hidden="true">▲ </span>
+          Failures {failed > 0 && `(${failed})`} — retryable
+        </h3>
+        {failed === 0 ? (
+          <p className="text-fg-muted">None</p>
+        ) : (
+          <ul aria-label="Failures" className="list-none p-0">
+            {failures.map((result) => (
+              <li key={result.path}>
+                {result.path} → {result.destination?.name}
+              </li>
+            ))}
+          </ul>
+        )}
+        {failed > 0 && (
+          <button type="button" onClick={handleRetryFailed} disabled={retrying} className="border-warning">
+            Retry failed
+          </button>
+        )}
+      </div>
+
+      {/* Terminal Conflicts: the danger slot. */}
+      <div className="border border-border bg-bg-raised p-3">
+        <h3 className="text-danger">
+          <span aria-hidden="true">✗ </span>
+          Conflicts {conflicts > 0 && `(${conflicts})`} — both files untouched
+        </h3>
+        {conflicts === 0 ? (
+          <p className="text-fg-muted">None</p>
+        ) : (
+          <ul aria-label="Conflicts" className="list-none p-0">
+            {conflictResults.map((result) => (
+              <li key={result.path}>
+                {result.path} → {result.destination?.name} — both files untouched
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <button type="button" onClick={onReturnHome}>
         Return to home
