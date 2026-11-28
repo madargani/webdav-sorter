@@ -38,10 +38,14 @@ function send(res, status, body, type = "text/plain") {
   res.end(body);
 }
 
-function targetUrl(req, urlPath) {
-  const base = req.headers["x-webdav-base"];
+/** Resolve `urlPath` against the request's base URL (always a directory). */
+function resolveAgainstBase(base, urlPath) {
   if (!base) throw new Error("missing x-webdav-base header");
   return new URL(urlPath, base.endsWith("/") ? base : base + "/");
+}
+
+function targetUrl(req, urlPath) {
+  return resolveAgainstBase(req.headers["x-webdav-base"], urlPath);
 }
 
 function forwardHeaders(req) {
@@ -61,17 +65,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
 
-    // --- CORS for the dev frontend (proxy is the only origin in prod) ---
-    res.setHeader("access-control-allow-origin", req.headers.origin ?? "*");
-    res.setHeader(
-      "access-control-allow-headers",
-      "authorization, content-type, depth, destination, overwrite, x-webdav-base",
-    );
-    res.setHeader("access-control-allow-methods", "GET, PROPFIND, MOVE, OPTIONS");
-    if (req.method === "OPTIONS") {
-      res.writeHead(204).end();
-      return;
-    }
+    // No CORS handling: the browser is same-origin with this proxy (the
+    // vite dev server proxies /dav and /thumb; ADR 0001), so every request
+    // arrives same-origin and preflight never happens.
 
     // --- WebDAV pass-through: everything under /dav/* ---
     if (url.pathname.startsWith("/dav/")) {
@@ -120,7 +116,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(cached);
       }
 
-      const origin = new URL(photoPath, base.endsWith("/") ? base : base + "/");
+      const origin = resolveAgainstBase(base, photoPath);
       const upstream = await fetch(origin, {
         headers: { authorization: req.headers.authorization ?? "" },
       });

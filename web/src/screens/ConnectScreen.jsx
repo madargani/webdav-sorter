@@ -17,7 +17,7 @@ const DEFAULT_CLIENT_FACTORY = (options) => new WebDAVClient(options);
  * @param {Object} props
  * @param {(sortieStart: {
  *   serverUrl: string, username: string, password: string,
- *   client: WebDAVClient, sourceFolder: {path: string, name: string},
+ *   client: WebDAVClient, sortie: Object, sourceFolder: {path: string, name: string},
  *   decisions: Object, droppedCount: number,
  * }) => void} props.onStart Called when the user starts the Sortie.
  * @param {(options: {serverUrl: string, username: string, password: string})
@@ -59,7 +59,10 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
 
   async function start() {
     setBrowseError(null);
-    const startClient = client ?? clientFactory({ serverUrl, username, password });
+    // Always build the client from the currently typed credentials: the
+    // user may have edited them after browsing, and App connects with the
+    // typed ones too — moves and thumbnails must share one credential set.
+    const startClient = clientFactory({ serverUrl, username, password });
     writeJson(CONNECTION_KEY, { baseUrl: serverUrl, username });
 
     const stored = loadSortie(serverUrl, sourceFolder.path);
@@ -80,21 +83,25 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
       setResume({ decisions, droppedCount, stored });
       return;
     }
-    beginSortie(startClient, {}, 0, null);
+    beginSortie({}, 0, null);
   }
 
-  function beginSortie(startClient, decisions, droppedCount, stored) {
+  function beginSortie(decisions, droppedCount, stored) {
     // On resume, persist the reconciled Decisions right away so the store
     // no longer references dropped files even if the tab closes now.
     const sortie = stored
       ? { ...stored, decisions }
       : createSortie({ baseUrl: serverUrl, username, sourceFolder });
     if (stored) saveSortie(sortie);
+    // Same rule as start(): the Sortie's client comes from the currently
+    // typed credentials, never the (possibly stale) browse-time client.
+    const startClient = clientFactory({ serverUrl, username, password });
     onStart({
       serverUrl,
       username,
       password,
-      client,
+      client: startClient,
+      sortie,
       sourceFolder,
       decisions,
       droppedCount,
@@ -120,9 +127,7 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
             )}
           </p>
           <button
-            onClick={() =>
-              beginSortie(client, resume.decisions, resume.droppedCount, resume.stored)
-            }
+            onClick={() => beginSortie(resume.decisions, resume.droppedCount, resume.stored)}
           >
             Continue
           </button>

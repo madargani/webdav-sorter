@@ -14,7 +14,7 @@
 //   batchRunner  Injectable runBatch stand-in for tests (mirrors App's
 //               clientFactory seam).
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { runBatch } from "../lib/batch.js";
 
 export default function ExecuteScreen({
@@ -28,13 +28,10 @@ export default function ExecuteScreen({
   // an empty Batch resolves immediately).
   const [progress, setProgress] = useState({ moved: 0, total: 0 });
 
-  // Run the Batch once on mount. A ref guards the double-invocation of
-  // effects in development StrictMode.
-  const started = useRef(false);
+  // Start a Batch on every mount: in development StrictMode the first
+  // effect run is immediately cleaned up (cancelled) and the re-mount
+  // starts a fresh run, so exactly one Batch ever completes.
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-
     let active = true;
     batchRunner(decisions, undefined, {
       client,

@@ -48,14 +48,14 @@ const CONFLICTS_ONLY_REPORT = {
   conflicts: 1,
 };
 
-function makeDeps() {
+function makeStores() {
   return {
     clearSortie: vi.fn(),
     recordRecentFolders: vi.fn(),
   };
 }
 
-function renderComplete({ report, batchRunner, deps = makeDeps(), onReturnHome = vi.fn() } = {}) {
+function renderComplete({ report, batchRunner, stores = makeStores(), onReturnHome = vi.fn() } = {}) {
   render(
     <CompleteScreen
       results={report}
@@ -63,11 +63,11 @@ function renderComplete({ report, batchRunner, deps = makeDeps(), onReturnHome =
       sourcePath={SOURCE_PATH}
       client={{}}
       batchRunner={batchRunner ?? vi.fn(async () => CLEAN_REPORT)}
-      deps={deps}
+      stores={stores}
       onReturnHome={onReturnHome}
     />,
   );
-  return { deps, onReturnHome };
+  return { stores, onReturnHome };
 }
 
 beforeEach(() => {
@@ -166,13 +166,13 @@ describe("Complete screen retry", () => {
 
 describe("Complete screen Sortie clearing", () => {
   it("keeps the stored Sortie while retryable Failures remain", () => {
-    const { deps } = renderComplete({ report: MIXED_REPORT });
-    expect(deps.clearSortie).not.toHaveBeenCalled();
+    const { stores } = renderComplete({ report: MIXED_REPORT });
+    expect(stores.clearSortie).not.toHaveBeenCalled();
   });
 
   it("clears the stored Sortie once no Failures remain — Conflicts are not Failures", () => {
-    const { deps } = renderComplete({ report: CONFLICTS_ONLY_REPORT });
-    expect(deps.clearSortie).toHaveBeenCalledWith(BASE_URL, SOURCE_PATH);
+    const { stores } = renderComplete({ report: CONFLICTS_ONLY_REPORT });
+    expect(stores.clearSortie).toHaveBeenCalledWith(BASE_URL, SOURCE_PATH);
   });
 
   it("clears the stored Sortie after a retry that resolves every Failure", async () => {
@@ -185,10 +185,10 @@ describe("Complete screen Sortie clearing", () => {
       failed: 0,
       conflicts: 0,
     }));
-    const { deps } = renderComplete({ report: MIXED_REPORT, batchRunner });
+    const { stores } = renderComplete({ report: MIXED_REPORT, batchRunner });
 
     await user.click(screen.getByRole("button", { name: /retry failed/i }));
-    expect(deps.clearSortie).toHaveBeenCalledWith(BASE_URL, SOURCE_PATH);
+    expect(stores.clearSortie).toHaveBeenCalledWith(BASE_URL, SOURCE_PATH);
   });
 });
 
@@ -204,18 +204,18 @@ describe("Complete screen Recent Folders", () => {
       failed: 0,
       conflicts: 1,
     };
-    const { deps } = renderComplete({ report });
+    const { stores } = renderComplete({ report });
 
-    expect(deps.recordRecentFolders).toHaveBeenCalledTimes(1);
-    expect(deps.recordRecentFolders).toHaveBeenCalledWith(BASE_URL, [
+    expect(stores.recordRecentFolders).toHaveBeenCalledTimes(1);
+    expect(stores.recordRecentFolders).toHaveBeenCalledWith(BASE_URL, [
       { path: "/Archive", name: "Archive" },
       { path: "/Family", name: "Family" },
     ]);
   });
 
   it("a (re)batch with zero successes refreshes nothing", () => {
-    const { deps } = renderComplete({ report: CONFLICTS_ONLY_REPORT });
-    expect(deps.recordRecentFolders).not.toHaveBeenCalled();
+    const { stores } = renderComplete({ report: CONFLICTS_ONLY_REPORT });
+    expect(stores.recordRecentFolders).not.toHaveBeenCalled();
   });
 
   it("refreshes again from the successes of a retry re-batch", async () => {
@@ -228,14 +228,14 @@ describe("Complete screen Recent Folders", () => {
       failed: 0,
       conflicts: 0,
     }));
-    const { deps } = renderComplete({ report: MIXED_REPORT, batchRunner });
+    const { stores } = renderComplete({ report: MIXED_REPORT, batchRunner });
 
     await user.click(screen.getByRole("button", { name: /retry failed/i }));
 
-    expect(deps.recordRecentFolders).toHaveBeenCalledTimes(2);
+    expect(stores.recordRecentFolders).toHaveBeenCalledTimes(2);
     // The re-batch's successful Moves in queue order; duplicates are
     // fine — recordRecentFolders de-duplicates by path.
-    expect(deps.recordRecentFolders).toHaveBeenLastCalledWith(BASE_URL, [
+    expect(stores.recordRecentFolders).toHaveBeenLastCalledWith(BASE_URL, [
       { path: "/Archive", name: "Archive" },
       { path: "/Archive", name: "Archive" },
     ]);

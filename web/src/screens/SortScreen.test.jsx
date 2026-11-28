@@ -282,6 +282,69 @@ describe("SortScreen Done", () => {
   });
 });
 
+describe("SortScreen swipe and keyboard", () => {
+  it("swiping the photo card left records a Skip and advances", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = standardFixtures();
+    const { onDecide } = renderSort({}, { fetchImpl });
+
+    const card = await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: card, coords: { x: 200, y: 10 } },
+      { coords: { x: 80, y: 10 } },
+      { keys: "[/MouseLeft]" },
+    ]);
+
+    expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", { type: "skip" });
+    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+  });
+
+  it("a small horizontal drag is not a Decision", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = standardFixtures();
+    const { onDecide } = renderSort({}, { fetchImpl });
+
+    const card = await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: card, coords: { x: 200, y: 10 } },
+      { coords: { x: 190, y: 10 } },
+      { keys: "[/MouseLeft]" },
+    ]);
+
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+  });
+
+  it("ArrowRight records a Skip and advances", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = standardFixtures();
+    const { onDecide } = renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.keyboard("{ArrowRight}");
+
+    expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", { type: "skip" });
+    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+  });
+
+  it("ArrowLeft is Back: revokes the previous Decision, and does nothing at the first photo", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = standardFixtures();
+    const { onRevoke } = renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.keyboard("{ArrowLeft}");
+    expect(onRevoke).not.toHaveBeenCalled();
+
+    await user.keyboard("{ArrowRight}"); // skip a
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await user.keyboard("{ArrowLeft}");
+
+    expect(onRevoke).toHaveBeenCalledWith("/Photos/a.jpg");
+    expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+  });
+});
+
 describe("SortScreen thumbnails", () => {
   it("loads /thumb with the Authorization header and renders the object URL", async () => {
     const { fetchImpl, thumbCalls } = fixtureFetch({

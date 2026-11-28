@@ -13,7 +13,7 @@ import SortScreen from "./screens/SortScreen.jsx";
 import ReviewScreen from "./screens/ReviewScreen.jsx";
 import ExecuteScreen from "./screens/ExecuteScreen.jsx";
 import CompleteScreen from "./screens/CompleteScreen.jsx";
-import { createSortie, recordDecision, saveSortie } from "./lib/sortie-store.js";
+import { revokeDecision, recordDecision } from "./lib/sortie-store.js";
 import { getRecentFolders } from "./lib/recent-folders.js";
 
 const SCREENS = {
@@ -53,18 +53,9 @@ export default function App({ clientFactory } = {}) {
     });
     setClient(start.client);
     setSourceFolder(start.sourceFolder);
-    // ConnectScreen (#2) sends the reconciled Decisions but not the Sortie
-    // record itself; rebuild one here so Decisions persist from the start.
-    setSortie(
-      start.sortie ?? {
-        ...createSortie({
-          baseUrl: start.serverUrl,
-          username: start.username,
-          sourceFolder: start.sourceFolder,
-        }),
-        decisions: start.decisions ?? {},
-      },
-    );
+    // ConnectScreen (#2) sends the Sortie record it built (preserving
+    // resume metadata like createdAt); Decisions persist from the start.
+    setSortie(start.sortie);
     setDroppedCount(start.droppedCount);
     setFocusPath(null);
     setScreen(SCREENS.SORT);
@@ -80,13 +71,7 @@ export default function App({ clientFactory } = {}) {
 
   /** Revoke one photo's Decision (Back on the Sort screen); persists immediately. */
   function handleRevoke(path) {
-    setSortie((previous) => {
-      const decisions = { ...previous.decisions };
-      delete decisions[path];
-      const updated = { ...previous, decisions, updatedAt: new Date().toISOString() };
-      saveSortie(updated);
-      return updated;
-    });
+    setSortie((previous) => revokeDecision(previous, path));
   }
 
   /** Return to home (issue #7): full reset for the next Sortie. The

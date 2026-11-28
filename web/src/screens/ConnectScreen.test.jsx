@@ -216,11 +216,43 @@ describe("ConnectScreen", () => {
       expect(payload.sourceFolder.path).toBe("/Photos");
       expect(Object.keys(payload.decisions)).toEqual(["/Photos/a.jpg"]);
       expect(payload.droppedCount).toBe(1);
+      // The resume keeps the stored Sortie's metadata (createdAt), not a
+      // rebuilt record.
+      expect(payload.sortie.createdAt).toBe(sortie.createdAt);
       // The dropped Decision is gone from storage too, not just memory.
       const stored = JSON.parse(
         localStorage.getItem(`webdav-sorter:sortie:v1:${SERVER}|/Photos`),
       );
       expect(Object.keys(stored.decisions)).toEqual(["/Photos/a.jpg"]);
+    });
+
+    it("starts with a client built from the currently typed credentials, not the browse-time ones", async () => {
+      const user = userEvent.setup();
+      // Map each factory-built client back to the options it was built
+      // with, so the payload's client is inspectable.
+      const builtFrom = new Map();
+      const onStart = vi.fn();
+      const fetchImpl = makeFetch();
+      const factory = (opts) => {
+        const client = clientWith(opts, fetchImpl);
+        builtFrom.set(client, opts);
+        return client;
+      };
+      render(<ConnectScreen clientFactory={factory} onStart={onStart} />);
+      await fillForm(user, { password: "secret" });
+      await user.click(screen.getByRole("button", { name: /browse/i }));
+      await screen.findByRole("heading", { name: /^\/$/ });
+      await user.click(screen.getByRole("button", { name: "Use this folder" }));
+
+      // Credentials edited after browsing: the Sortie must start with a
+      // client built from what is typed NOW (App connects with those too).
+      await user.clear(screen.getByLabelText(/password/i));
+      await user.type(screen.getByLabelText(/password/i), "newpass");
+      await user.click(screen.getByRole("button", { name: /start sorting/i }));
+
+      await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+      const payload = onStart.mock.calls[0][0];
+      expect(builtFrom.get(payload.client).password).toBe("newpass");
     });
 
     it("shows an error instead of silently clearing when the Source Folder is gone", async () => {
