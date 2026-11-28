@@ -4,14 +4,15 @@
 //
 // App owns the wiring: credentials in memory (password never persisted),
 // the WebDAV client instance, the Source Folder, and the Sortie's
-// Decisions. ConnectScreen (#2), SortScreen (#3), and the Review List
-// (#5) are implemented; the later screens are stubs with their settled
-// semantics written next to them.
+// Decisions. ConnectScreen (#2), SortScreen (#3), the Review List (#5),
+// and the Execute screen (#6) are implemented; Complete (#7) is a stub
+// with its settled semantics written next to it.
 
 import { useState } from "react";
 import ConnectScreen from "./screens/ConnectScreen.jsx";
 import SortScreen from "./screens/SortScreen.jsx";
 import ReviewScreen from "./screens/ReviewScreen.jsx";
+import ExecuteScreen from "./screens/ExecuteScreen.jsx";
 import { createSortie, recordDecision, saveSortie } from "./lib/sortie-store.js";
 import { getRecentFolders } from "./lib/recent-folders.js";
 
@@ -40,6 +41,9 @@ export default function App({ clientFactory } = {}) {
   const [droppedCount, setDroppedCount] = useState(0);
   // Photo path reopened from the Review List; null = normal queue order.
   const [focusPath, setFocusPath] = useState(null);
+  // Batch report from the executed Batch (issue #6), for the Complete
+  // screen (issue #7).
+  const [batchResults, setBatchResults] = useState(null);
 
   function handleStart(start) {
     setConnection({
@@ -119,11 +123,16 @@ export default function App({ clientFactory } = {}) {
       {screen === SCREENS.EXECUTE && (
         <ExecuteScreen
           client={client}
-          onFinished={() => setScreen(SCREENS.COMPLETE)}
+          decisions={sortie?.decisions ?? {}}
+          onFinished={(results) => {
+            setBatchResults(results);
+            setScreen(SCREENS.COMPLETE);
+          }}
         />
       )}
       {screen === SCREENS.COMPLETE && (
         <CompleteScreen
+          results={batchResults}
           onReturnHome={() => setScreen(SCREENS.CONNECT)}
         />
       )}
@@ -131,25 +140,12 @@ export default function App({ clientFactory } = {}) {
   );
 }
 
-// TODO ExecuteScreen (#6): Moves via the /dav proxy, 3 in parallel, one
-//   retry per file; progress counted in files (Q26). Overwrite: F so
-//   Conflicts fail safely (Q7). Skip-and-continue on Failure (Q8).
+// TODO CompleteScreen (#7): consumes the Batch `results` — successes,
+//   retryable Failures, Conflicts (both files untouched). "Return to
+//   home" clears the stored Sortie (clearSortie) and refreshes Recent
+//   Folders from the executed Batch (Q12).
 
-function ExecuteScreen({ onFinished }) {
-  return (
-    <section>
-      <p>[progress bar — files moved so far / total]</p>
-      <button onClick={onFinished}>Finished</button>
-    </section>
-  );
-}
-
-// TODO CompleteScreen (#7): status summary — successes, retryable
-//   Failures, Conflicts (both files untouched). "Return to home" clears
-//   the stored Sortie (clearSortie) and refreshes Recent Folders from the
-//   executed Batch (Q12).
-
-function CompleteScreen({ onReturnHome }) {
+function CompleteScreen({ results, onReturnHome }) {
   return (
     <section>
       <p>[completion status]</p>
