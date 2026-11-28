@@ -143,6 +143,19 @@ describe("Complete screen retry", () => {
     expect(screen.queryByRole("button", { name: /retry failed/i })).not.toBeInTheDocument();
   });
 
+  it("disables Retry failed while a retry is in flight", async () => {
+    const user = userEvent.setup();
+    let resolveRetry;
+    const batchRunner = vi.fn(() => new Promise((resolve) => (resolveRetry = resolve)));
+    renderComplete({ report: MIXED_REPORT, batchRunner });
+
+    await user.click(screen.getByRole("button", { name: /retry failed/i }));
+    expect(screen.getByRole("button", { name: /retry failed/i })).toBeDisabled();
+
+    await act(async () => resolveRetry(CLEAN_REPORT));
+    expect(screen.queryByRole("button", { name: /retry failed/i })).not.toBeInTheDocument();
+  });
+
   it("a retry that still fails leaves the retry action available — no dead end", async () => {
     const user = userEvent.setup();
     const batchRunner = vi.fn(async () => ({

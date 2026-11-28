@@ -49,23 +49,34 @@ export default function ExecuteScreen({
   const { moved, total } = progress;
   const percent = total > 0 ? Math.round((moved / total) * 100) : 0;
 
+  // Terminal progress bar: 20 fixed cells, filled as the Batch proceeds.
+  // Glyphs instead of a width style keep the readout pure slot-colored
+  // text (no inline styles — spec #10).
+  const CELLS = 20;
+  const filled = total > 0 ? Math.round((moved / total) * CELLS) : 0;
+  const bar = "█".repeat(filled) + "░".repeat(CELLS - filled);
+
   return (
-    <section>
-      <h2>Executing Batch</h2>
-      <p id="batch-progress-label">Moving photos…</p>
-      <progress
-        role="progressbar"
-        aria-labelledby="batch-progress-label"
-        aria-valuemin="0"
-        aria-valuemax={String(total)}
-        aria-valuenow={String(moved)}
-        max={total}
-        value={moved}
-        style={{ width: "100%" }}
-      />
-      <p>
-        Moved {moved} of {total} {percent}% {total > 0 && moved < total ? "— in progress" : ""}
-      </p>
+    <section className="mx-auto flex w-full max-w-md flex-col gap-4">
+      <h2 className="text-lg text-fg-bright">Executing Batch</h2>
+      <p id="batch-progress-label" className="text-fg-muted">Moving photos…</p>
+      <div className="flex flex-col gap-2 border border-border bg-bg-raised p-4">
+        <p className="text-4xl text-fg-bright">{percent}%</p>
+        <div
+          role="progressbar"
+          aria-labelledby="batch-progress-label"
+          aria-valuemin="0"
+          aria-valuemax={String(total)}
+          aria-valuenow={String(moved)}
+          aria-valuetext={`Moved ${moved} of ${total}, ${percent}%`}
+          className="text-xl leading-none"
+        >
+          <span aria-hidden="true" className="text-primary">{bar}</span>
+        </div>
+        <p>
+          Moved {moved} of {total} {total > 0 && moved < total ? "— in progress" : ""}
+        </p>
+      </div>
     </section>
   );
 }

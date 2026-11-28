@@ -8,8 +8,10 @@
 
 import { useState } from "react";
 import { WebDAVClient } from "../lib/webdav.js";
+import DirectoryPicker from "../components/DirectoryPicker.jsx";
 import { CONNECTION_KEY, createSortie, loadSortie, reconcileDecisions, saveSortie } from "../lib/sortie-store.js";
 import { readJson, writeJson } from "../lib/storage.js";
+import { getStoredTheme, setTheme, THEMES } from "../lib/theme.js";
 
 const DEFAULT_CLIENT_FACTORY = (options) => new WebDAVClient(options);
 
@@ -29,13 +31,24 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const [username, setUsername] = useState(remembered?.username ?? "");
   const [password, setPassword] = useState("");
   const [sourceFolder, setSourceFolder] = useState(null);
-  const [client, setClient] = useState(null);
   const [browseError, setBrowseError] = useState(null);
-  const [browsing, setBrowsing] = useState(null); // {path, folders} | null
+  const [pickerClient, setPickerClient] = useState(null); // WebDAVClient for the modal
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [resume, setResume] = useState(null); // {decisions, droppedCount} | null
   const [startError, setStartError] = useState(null);
+  // Theme selector (ticket #14): reflects the stored choice; changing
+  // it goes straight through setTheme, which applies and persists it.
+  // Applying the stored theme at boot is main.jsx's job — one owner.
+  const [theme, setThemeState] = useState(getStoredTheme);
 
-  async function browse() {
+  function chooseTheme(name) {
+    setTheme(name);
+    setThemeState(name);
+  }
+
+  // Browse… opens the modal DirectoryPicker against a client built from
+  // the typed credentials; the inline browser is gone (ticket #12).
+  function browse() {
     setStartError(null);
     setResume(null);
     if (!validUrl(serverUrl)) return setBrowseError("Enter a valid server URL.");
@@ -43,18 +56,8 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
       return setBrowseError("Enter a username and password to browse the server.");
     }
     setBrowseError(null);
-    const newClient = clientFactory({ serverUrl, username, password });
-    setClient(newClient);
-    await openFolder(newClient, "/");
-  }
-
-  async function openFolder(openClient, path) {
-    try {
-      const entries = await openClient.listFolder(path);
-      setBrowsing({ path, folders: entries.filter((entry) => entry.isFolder) });
-    } catch (error) {
-      setBrowseError(errorMessage(error, path));
-    }
+    setPickerClient(clientFactory({ serverUrl, username, password }));
+    setPickerOpen(true);
   }
 
   async function start() {
@@ -111,8 +114,10 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const startDisabled = !validUrl(serverUrl) || !username || !password || !sourceFolder;
 
   return (
-    <section>
-      <h2>Connect</h2>
+    <section className="flex flex-col gap-4">
+      <h2 className="border-b border-border pb-2 text-xl font-bold uppercase tracking-widest text-fg-bright">
+        Connect
+      </h2>
       {resume ? (
         <div>
           <p>
@@ -141,7 +146,7 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
                 aria-label="Server URL"
                 value={serverUrl}
                 onChange={(event) => setServerUrl(event.target.value)}
-                style={{ width: "100%" }}
+                className="w-full"
               />
             </label>
           </p>
@@ -153,7 +158,9 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
               />
-            </label>{" "}
+            </label>
+          </p>
+          <p>
             <label>
               Password{" "}
               <input
@@ -165,22 +172,40 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
             </label>
           </p>
           <p>
+            <label>
+              Theme{" "}
+              <select
+                aria-label="Theme"
+                value={theme}
+                onChange={(event) => chooseTheme(event.target.value)}
+              >
+                {THEMES.map((shipped) => (
+                  <option key={shipped.name} value={shipped.name}>
+                    {shipped.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </p>
+          <p>
             <button onClick={browse}>Browse…</button>
           </p>
           <p>{sourceFolder ? `Source Folder: ${sourceFolder.path}` : "Source Folder: not chosen"}</p>
-          {browsing && !resume && (
-            <FolderBrowser
-              browsing={browsing}
-              onOpen={(path) => openFolder(client, path)}
-              onUse={() => {
-                setSourceFolder({ path: browsing.path, name: folderName(browsing.path) });
-                setBrowsing(null);
+          {pickerOpen && pickerClient && (
+            <DirectoryPicker
+              client={pickerClient}
+              title="Choose the Source Folder"
+              confirmLabel="Set Source Folder"
+              onConfirm={(folder) => {
+                setSourceFolder(folder);
+                setPickerOpen(false);
               }}
+              onCancel={() => setPickerOpen(false)}
             />
           )}
           {browseError && <p role="alert">{browseError}</p>}
           {startError && <p role="alert">{startError}</p>}
-          <p>
+          <p className="flex justify-center">
             <button onClick={start} disabled={startDisabled}>
               Start sorting
             </button>
@@ -191,24 +216,6 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   );
 }
 
-function FolderBrowser({ browsing, onOpen, onUse }) {
-  const { path, folders } = browsing;
-  return (
-    <div style={{ border: "1px solid #ccc", padding: "0.5rem 1rem" }}>
-      <h3>{path}</h3>
-      {folders.length === 0 && <p>No subfolders.</p>}
-      <ul>
-        {folders.map((folder) => (
-          <li key={folder.path}>
-            <button onClick={() => onOpen(folder.path)}>{folder.name}</button>
-          </li>
-        ))}
-      </ul>
-      <button onClick={onUse}>Use this folder</button>
-    </div>
-  );
-}
-
 function validUrl(url) {
   try {
     new URL(url);
@@ -216,10 +223,6 @@ function validUrl(url) {
   } catch {
     return false;
   }
-}
-
-function folderName(path) {
-  return path === "/" ? "/" : path.split("/").pop();
 }
 
 function errorMessage(error, path) {

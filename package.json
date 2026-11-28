@@ -11,5 +11,8 @@
     "dev:web": "npm run dev --workspace web",
     "dev": "npm run dev:server & npm run dev:web",
     "build": "npm run build --workspace web"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }
