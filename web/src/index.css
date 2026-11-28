@@ -63,6 +63,48 @@
   --color-overlay: rgb(4 12 5 / 0.8);
 }
 
+/* Amber dark: same structure as phosphor-green with a warm CRT palette. */
+[data-theme="amber-dark"] {
+  --color-bg: #100c04;
+  --color-bg-raised: #1a1409;
+  --color-fg: #e8b04a;
+  --color-fg-muted: #8a6a30;
+  --color-fg-bright: #ffd18a;
+  --color-border: #3a2c12;
+  --color-border-strong: #5a4620;
+  --color-focus: #ffd18a;
+  --color-primary: #b8860b;
+  --color-primary-fg: #140d02;
+  --color-accent: #ffcc66;
+  --color-success: #7da328;
+  --color-warning: #d29922;
+  --color-danger: #f85149;
+  --color-danger-fg: #160505;
+  --color-overlay: rgb(16 12 4 / 0.8);
+}
+
+/* Paper light: high-contrast light theme — the proof that the 16 slots
+ * cover everything, including readable focus states and the modal
+ * overlay slot. */
+[data-theme="paper-light"] {
+  --color-bg: #f7f4ec;
+  --color-bg-raised: #efeadd;
+  --color-fg: #26231c;
+  --color-fg-muted: #6b6455;
+  --color-fg-bright: #000000;
+  --color-border: #d5cdb8;
+  --color-border-strong: #a89d80;
+  --color-focus: #1a56a8;
+  --color-primary: #1f5f3f;
+  --color-primary-fg: #f7f4ec;
+  --color-accent: #0f5f8a;
+  --color-success: #1a7f37;
+  --color-warning: #9a6700;
+  --color-danger: #cf222e;
+  --color-danger-fg: #ffffff;
+  --color-overlay: rgb(38 35 28 / 0.45);
+}
+
 @layer base {
   body {
     background-color: var(--color-bg);
