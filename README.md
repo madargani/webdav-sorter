@@ -21,6 +21,25 @@ npm run dev:server   # proxy on :3001
 npm run dev:web      # vite on :5173, proxies /dav and /thumb to :3001
 ```
 
+### TLS / custom CA certificates
+
+The proxy verifies HTTPS WebDAV servers with Node's bundled Mozilla CA
+store, not your OS trust store. Two opt-in escapes:
+
+```sh
+# Private/internal CA — adds your CA on top of the bundled store (preferred)
+NODE_EXTRA_CA_CERTS=/path/to/internal-ca.pem npm run dev:server
+
+# Use the OS system trust store instead of the bundled one (corporate proxies)
+NODE_OPTIONS=--use-openssl-ca npm run dev:server
+```
+
+Both apply equally to `npm start` in production. They configure the
+proxy's outbound requests to the WebDAV server (`/dav`, `/thumb`); the
+browser side needs nothing. `NODE_EXTRA_CA_CERTS` is read at process
+start, so it must be set by the shell (or a wrapper that re-execs the
+server), not loaded from a dotenv file.
+
 ### Local WebDAV server
 
 A reproducible WebDAV server with seed photos lives in `docker-compose.yml`
