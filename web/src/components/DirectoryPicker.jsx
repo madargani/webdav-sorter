@@ -145,7 +145,9 @@ export default function DirectoryPicker({
 }
 
 // One browsable level: the children of `path`, each row expanding in place.
-function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect, onConfirmFolder }) {
+// Nested levels indent one step per depth with a left rail border, so
+// the hierarchy is visually obvious.
+function Level({ path, depth = 0, levels, expanded, selected, onToggle, onRetry, onSelect, onConfirmFolder }) {
   const level = levels[path];
   if (!level) return null;
   if (level.status === "loading") return <p className="text-fg-muted">Loading folders…</p>;
@@ -159,7 +161,7 @@ function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect, 
   }
   if (level.folders.length === 0) return <p className="text-fg-muted">No subfolders.</p>;
   return (
-    <ul>
+    <ul className={depth > 0 ? "ml-5 border-l border-border pl-2" : undefined}>
       {level.folders.map((folder) => {
         const isOpen = expanded.has(folder.path);
         const isSelected = selected?.path === folder.path;
@@ -191,6 +193,7 @@ function Level({ path, levels, expanded, selected, onToggle, onRetry, onSelect, 
             {isOpen && (
               <Level
                 path={folder.path}
+                depth={depth + 1}
                 levels={levels}
                 expanded={expanded}
                 selected={selected}
