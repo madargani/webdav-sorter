@@ -1,0 +1,1 @@
+Not a photo. Used to verify that non-photo files are filtered out.
