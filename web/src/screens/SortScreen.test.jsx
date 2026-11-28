@@ -7,10 +7,11 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useState } from "react";
-import { render, screen, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, within, cleanup, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WebDAVClient } from "../lib/webdav.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
+import { getRecentFolders, recordRecentFolders } from "../lib/recent-folders.js";
 import SortScreen from "./SortScreen.jsx";
 
 const SERVER = "https://dav.example.com/remote.php/dav/files/alice/";
@@ -342,6 +343,69 @@ describe("SortScreen swipe and keyboard", () => {
 
     expect(onRevoke).toHaveBeenCalledWith("/Photos/a.jpg");
     expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+  });
+});
+
+describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
+  // Most-recent first, as getRecentFolders returns them.
+  const RECENT = [
+    { path: "/Archive/2026", name: "2026", usedAt: "2026-11-28T10:00:00.000Z" },
+    { path: "/Archive", name: "Archive", usedAt: "2026-11-27T10:00:00.000Z" },
+  ];
+
+  it("offers Recent Folders on the Sort screen; a click records a Destination Folder Decision without opening the picker", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl, davCalls } = fixtureFetch({
+      folders: { "/Photos": PHOTOS_XML, "/": ROOT_XML },
+      thumbs: { "/Photos/a.jpg": webpResponse },
+    });
+    const { onDecide } = renderSort({ recent: RECENT }, { fetchImpl });
+
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    const quickChoose = screen.getByRole("region", { name: /recent folders/i });
+    expect(within(quickChoose).getByRole("button", { name: "2026" })).toBeInTheDocument();
+    expect(within(quickChoose).getByRole("button", { name: "Archive" })).toBeInTheDocument();
+
+    await user.click(within(quickChoose).getByRole("button", { name: "Archive" }));
+
+    expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", {
+      type: "move",
+      destination: { path: "/Archive", name: "Archive" },
+    });
+    // The picker never opened: the only WebDAV listing is the Source
+    // Folder's — no tree PROPFIND for the picker's root level.
+    expect(davCalls).toEqual(["/dav/Photos"]);
+    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+  });
+
+  it("reads Recent Folders through the existing store; choosing never refreshes them (only a confirmed Batch does)", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = standardFixtures();
+    recordRecentFolders(SERVER, [{ path: "/Archive", name: "Archive" }]);
+    const { onDecide } = renderSort(
+      { recent: getRecentFolders(SERVER) }, // App's wiring: the store feeds the screen
+      { fetchImpl },
+    );
+
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+
+    expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", {
+      type: "move",
+      destination: { path: "/Archive", name: "Archive" },
+    });
+    expect(getRecentFolders(SERVER)).toEqual([
+      { path: "/Archive", name: "Archive", usedAt: expect.any(String) },
+    ]);
+  });
+
+  it("shows no Recent Folders section when there are none yet", async () => {
+    const { fetchImpl } = standardFixtures();
+    renderSort({ recent: [] }, { fetchImpl });
+
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+
+    expect(screen.queryByRole("region", { name: /recent folders/i })).not.toBeInTheDocument();
   });
 });
 
