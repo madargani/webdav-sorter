@@ -8,10 +8,9 @@
 //   sourceFolder {path, name}
 //   recent       Optional Recent Folders, most-recent first (from the
 //                lib/recent-folders.js store). Rendered by the Sort
-//                screen in two destination-only places: as the
-//                RecentFolders quick-choose (one-click assign targets,
-//                issue #15) and inside the FolderPicker. Never shown in
-//                a Source Folder context.
+//                screen as the RecentFolders quick-choose (one-click
+//                assign targets, issue #15). Destination-only — never
+//                shown in a Source Folder context.
 //   thumbLoaderFactory  Optional createThumbnailLoader stand-in for tests
 //                (mirrors App's clientFactory seam); receives the
 //                connection's credentials.
@@ -41,7 +40,7 @@ import {
   previousDecidedPhoto,
 } from "../lib/sortie-machine.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
-import FolderPicker from "./FolderPicker.jsx";
+import DirectoryPicker from "../components/DirectoryPicker.jsx";
 import RecentFolders from "./RecentFolders.jsx";
 
 // Horizontal pixels the card must travel to count as a swipe (issue #3's
@@ -148,20 +147,6 @@ export default function SortScreen({
     );
   }
 
-  if (picking && photo) {
-    return (
-      <FolderPicker
-        client={client}
-        recent={recent}
-        onSelect={(destination) => {
-          setPicking(false);
-          onDecide(photo.path, { type: "move", destination });
-        }}
-        onCancel={() => setPicking(false)}
-      />
-    );
-  }
-
   return (
     <section>
       <h2>Sorting {sourceFolder.path}</h2>
@@ -203,6 +188,21 @@ export default function SortScreen({
           <p>No photos to sort.</p>
           <button onClick={onDone}>Done</button>
         </>
+      )}
+      {/* Destination flavor of the shared DirectoryPicker modal (ticket
+        * #13). It overlays the screen, so the RecentFolders quick-choose
+        * above stays mounted underneath — merely covered, not removed. */}
+      {picking && photo && (
+        <DirectoryPicker
+          client={client}
+          title="Choose the Destination Folder"
+          confirmLabel="Set Destination Folder"
+          onConfirm={(destination) => {
+            setPicking(false);
+            onDecide(photo.path, { type: "move", destination });
+          }}
+          onCancel={() => setPicking(false)}
+        />
       )}
     </section>
   );

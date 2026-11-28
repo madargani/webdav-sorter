@@ -210,26 +210,49 @@ describe("SortScreen decisions", () => {
     await screen.findByRole("region", { name: /photo a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
 
-    await user.click(await screen.findByRole("button", { name: "Choose Archive" }));
+    // The shared DirectoryPicker modal opens with the destination flavor.
+    const dialog = await screen.findByRole("dialog", { name: "Choose the Destination Folder" });
+    expect(screen.getByRole("heading", { name: "Choose the Destination Folder" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    await user.click(within(dialog).getByRole("button", { name: "Set Destination Folder" }));
 
     expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", {
       type: "move",
       destination: { path: "/Archive", name: "Archive" },
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
   });
 
-  it("canceling the Destination Folder picker returns to the same photo without a Decision", async () => {
+  it("Escape dismisses the Destination Folder picker, leaving the photo undecided on the same card", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
     await screen.findByRole("region", { name: /photo a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
-    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await screen.findByRole("dialog", { name: "Choose the Destination Folder" });
+
+    await user.keyboard("{Escape}");
 
     expect(onDecide).not.toHaveBeenCalled();
-    expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+  });
+
+  it("the Cancel button dismisses the picker without a Decision", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = standardFixtures();
+    const { onDecide } = renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose the Destination Folder" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
   });
 
   it("Back revokes the previous photo's Decision — a Skip included — and reopens that photo; disabled at the first photo", async () => {

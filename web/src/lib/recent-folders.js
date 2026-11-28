@@ -3,7 +3,7 @@
 // The three Destination Folders most recently targeted by a *confirmed
 // Batch*, most-recent first, persisted in localStorage per server.
 // They are refreshed ONLY by executed Batches — choosing a folder in
-// the FolderPicker never writes here (that is the caller's contract,
+// the DirectoryPicker never writes here (that is the caller's contract,
 // not this module's).
 //
 // Within one batch the completion order of Moves is nondeterministic

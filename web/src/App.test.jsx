@@ -131,7 +131,11 @@ describe("App review round trip", () => {
     await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
     await screen.findByRole("region", { name: /photo a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
-    await user.click(await screen.findByRole("button", { name: "Choose Archive" }));
+    const pickerDialog = await screen.findByRole("dialog", {
+      name: "Choose the Destination Folder",
+    });
+    await user.click(within(pickerDialog).getByRole("button", { name: "Archive" }));
+    await user.click(within(pickerDialog).getByRole("button", { name: "Set Destination Folder" }));
 
     // Re-deciding the last photo is an implicit Done → back at Review.
     await screen.findByRole("heading", { name: /review decisions/i });
@@ -182,7 +186,11 @@ describe("App execute round trip", () => {
 
     // a.jpg → Archive, b.jpg → Skip (implicit Done → Review).
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
-    await user.click(await screen.findByRole("button", { name: "Choose Archive" }));
+    const pickerDialog = await screen.findByRole("dialog", {
+      name: "Choose the Destination Folder",
+    });
+    await user.click(within(pickerDialog).getByRole("button", { name: "Archive" }));
+    await user.click(within(pickerDialog).getByRole("button", { name: "Set Destination Folder" }));
     await screen.findByRole("region", { name: /photo b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
     await screen.findByRole("heading", { name: /review decisions/i });
