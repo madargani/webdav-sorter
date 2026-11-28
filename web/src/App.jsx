@@ -4,12 +4,14 @@
 //
 // App owns the wiring: credentials in memory (password never persisted),
 // the WebDAV client instance, the Source Folder, and the Sortie's
-// Decisions. ConnectScreen (#2) is implemented; the later screens are
-// stubs with their settled semantics written next to them.
+// Decisions. ConnectScreen (#2) and SortScreen (#3) are implemented; the
+// later screens are stubs with their settled semantics written next to them.
 
 import { useState } from "react";
 import ConnectScreen from "./screens/ConnectScreen.jsx";
-import { createSortie, recordDecision } from "./lib/sortie-store.js";
+import SortScreen from "./screens/SortScreen.jsx";
+import { createSortie, recordDecision, saveSortie } from "./lib/sortie-store.js";
+import { getRecentFolders } from "./lib/recent-folders.js";
 
 const SCREENS = {
   CONNECT: "connect",
@@ -48,10 +50,20 @@ export default function App({ clientFactory } = {}) {
     setScreen(SCREENS.SORT);
   }
 
-  /** Record one Decision (later tickets call this from the Sort screen);
-   * it is persisted synchronously by recordDecision. */
+  /** Record one Decision; it is persisted synchronously by recordDecision. */
   function handleDecide(path, decision) {
     setSortie((previous) => recordDecision(previous, path, decision));
+  }
+
+  /** Revoke one photo's Decision (Back on the Sort screen); persists immediately. */
+  function handleRevoke(path) {
+    setSortie((previous) => {
+      const decisions = { ...previous.decisions };
+      delete decisions[path];
+      const updated = { ...previous, decisions, updatedAt: new Date().toISOString() };
+      saveSortie(updated);
+      return updated;
+    });
   }
 
   return (
@@ -63,10 +75,13 @@ export default function App({ clientFactory } = {}) {
       {screen === SCREENS.SORT && (
         <SortScreen
           client={client}
+          connection={connection}
           sourceFolder={sourceFolder}
+          recent={connection ? getRecentFolders(connection.serverUrl) : []}
           decisions={sortie?.decisions ?? {}}
           droppedCount={droppedCount}
           onDecide={handleDecide}
+          onRevoke={handleRevoke}
           onDone={() => setScreen(SCREENS.REVIEW)}
         />
       )}
@@ -89,25 +104,6 @@ export default function App({ clientFactory } = {}) {
         />
       )}
     </main>
-  );
-}
-
-// TODO SortScreen (#3): photos ordered by last-modified, oldest first (Q20).
-//   Per photo: browse live Destination tree (no folder creation, Q3),
-//   three Recent Folders (Q12), Skip, Done (partial sorties valid, Q14).
-//   Back = reopen previous photo, revoking its Decision; disabled at the
-//   first photo (Q25). Decisions persist to localStorage as they're made
-//   via onDecide.
-
-function SortScreen({ onDone }) {
-  return (
-    <section>
-      <p>[swipe UI — one photo at a time]</p>
-      <button disabled>Back</button>
-      <button>Skip</button>
-      <button>Choose folder…</button>
-      <button onClick={onDone}>Done</button>
-    </section>
   );
 }
 

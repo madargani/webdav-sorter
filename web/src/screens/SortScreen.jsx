@@ -1,0 +1,210 @@
+// Sort screen (issue #3, terms: see ../GLOSSARY.md): one photo at a time,
+// oldest first, until the user is Done.
+//
+// Prop contract:
+//   client       WebDAVClient (lib/webdav.js) — lists the Source Folder.
+//   connection   {serverUrl, username, password} — in-memory credentials
+//                (never persisted), used for authorized /thumb fetches.
+//   sourceFolder {path, name}
+//   recent       Optional Recent Folders, most-recent first, shown inside
+//                the FolderPicker.
+//   thumbLoaderFactory  Optional createThumbnailLoader stand-in for tests
+//                (mirrors App's clientFactory seam); receives the
+//                connection's credentials.
+//   decisions    All Decisions so far, keyed by photo path. Owned by the
+//                parent (App): the screen is controlled and stateless —
+//                every change goes through onDecide / onRevoke, which
+//                persist to localStorage immediately.
+//   droppedCount Resume info: stored Decisions whose files vanished.
+//   onDecide     (path, decision) — decision is {type:"skip"} or
+//                {type:"move", destination:{path,name}}.
+//   onRevoke     (path) — Back: delete that photo's Decision.
+//   onDone       () — Done pressed, or every photo decided (implicit
+//                Done). Unseen photos stay undecided = Skip semantics.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { prepareSortie } from "../lib/photos.js";
+import {
+  allDecided,
+  currentPhoto,
+  previousDecidedPhoto,
+} from "../lib/sortie-machine.js";
+import { createThumbnailLoader } from "../lib/thumbnails.js";
+import FolderPicker from "./FolderPicker.jsx";
+
+export default function SortScreen({
+  client,
+  connection,
+  sourceFolder,
+  recent = [],
+  decisions = {},
+  droppedCount = 0,
+  onDecide,
+  onRevoke,
+  onDone,
+  thumbLoaderFactory = createThumbnailLoader,
+}) {
+  const [photos, setPhotos] = useState(null); // oldest first, photos only
+  const [listError, setListError] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const doneCalled = useRef(false);
+
+  useEffect(() => {
+    list();
+    // The client and Source Folder are owned by App and stable here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function list() {
+    setListError(false);
+    try {
+      setPhotos(prepareSortie(await client.listFolder(sourceFolder.path)));
+    } catch {
+      setPhotos(null);
+      setListError(true);
+    }
+  }
+
+  const loadThumbnail = useMemo(
+    () => (connection ? thumbLoaderFactory(connection) : null),
+    [connection, thumbLoaderFactory],
+  );
+
+  const photo = photos ? currentPhoto(photos, decisions) : null;
+  const backTarget = photos ? previousDecidedPhoto(photos, decisions) : null;
+
+  // Deciding the last photo is an implicit Done; no card remains.
+  useEffect(() => {
+    if (!doneCalled.current && photos && allDecided(photos, decisions)) {
+      doneCalled.current = true;
+      onDone();
+    }
+  }, [photos, decisions, onDone]);
+
+  if (listError) {
+    return (
+      <section>
+        <h2>Sorting {sourceFolder.path}</h2>
+        <p role="alert">
+          Couldn’t list {sourceFolder.path}.{" "}
+          <button onClick={list}>Retry</button>
+        </p>
+      </section>
+    );
+  }
+
+  if (!photos) {
+    return (
+      <section>
+        <h2>Sorting {sourceFolder.path}</h2>
+        <p>Loading photos…</p>
+      </section>
+    );
+  }
+
+  if (picking && photo) {
+    return (
+      <FolderPicker
+        client={client}
+        recent={recent}
+        onSelect={(destination) => {
+          setPicking(false);
+          onDecide(photo.path, { type: "move", destination });
+        }}
+        onCancel={() => setPicking(false)}
+      />
+    );
+  }
+
+  return (
+    <section>
+      <h2>Sorting {sourceFolder.path}</h2>
+      {droppedCount > 0 && (
+        <p role="status">
+          {droppedCount} saved {droppedCount === 1 ? "Decision was" : "Decisions were"}{" "}
+          dropped — {droppedCount === 1 ? "that file is" : "those files are"} no longer in
+          the Source Folder.
+        </p>
+      )}
+      {photo ? (
+        <>
+          <p>
+            Photo {photos.indexOf(photo) + 1} of {photos.length}
+          </p>
+          <PhotoCard photo={photo} loadThumbnail={loadThumbnail} />
+          <p>
+            <button onClick={() => onRevoke(backTarget.path)} disabled={!backTarget}>
+              Back
+            </button>{" "}
+            <button onClick={() => onDecide(photo.path, { type: "skip" })}>Skip</button>{" "}
+            <button onClick={() => setPicking(true)}>Choose destination folder…</button>{" "}
+            <button onClick={onDone}>Done</button>
+          </p>
+        </>
+      ) : (
+        <>
+          <p>No photos to sort.</p>
+          <button onClick={onDone}>Done</button>
+        </>
+      )}
+    </section>
+  );
+}
+
+// One photo, its thumbnail (or no-preview card with filename and size).
+// The object URL is released whenever the photo changes or unmounts.
+function PhotoCard({ photo, loadThumbnail }) {
+  // undefined = loading, null = no preview, string = object URL
+  const [thumbUrl, setThumbUrl] = useState(undefined);
+
+  useEffect(() => {
+    let active = true;
+    let created = null;
+    setThumbUrl(undefined);
+    loadThumbnail(photo).then((url) => {
+      if (!active) {
+        if (url) URL.revokeObjectURL(url); // arrived after unmount/switch
+        return;
+      }
+      created = url;
+      setThumbUrl(url);
+    });
+    return () => {
+      active = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [photo.path, photo.etag, loadThumbnail]);
+
+  return (
+    <section aria-label={`Photo ${photo.name}`} style={{ border: "1px solid #ccc", padding: "1rem" }}>
+      {thumbUrl === undefined && <p>Loading preview…</p>}
+      {thumbUrl === null && <p role="status">No preview available.</p>}
+      {typeof thumbUrl === "string" && (
+        <img
+          src={thumbUrl}
+          alt={photo.name}
+          style={{ maxWidth: "100%" }}
+          onError={() => {
+            URL.revokeObjectURL(thumbUrl);
+            setThumbUrl(null);
+          }}
+        />
+      )}
+      <h3>{photo.name}</h3>
+      <p>{formatBytes(photo.size)}</p>
+    </section>
+  );
+}
+
+function formatBytes(size) {
+  if (typeof size !== "number" || !Number.isFinite(size)) return "unknown size";
+  if (size < 1024) return `${size} B`;
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  let value = size;
+  let unit = -1;
+  do {
+    value /= 1024;
+    unit += 1;
+  } while (value >= 1024 && unit < units.length - 1);
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
