@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App.jsx";
 import { WebDAVClient } from "./lib/webdav.js";
@@ -55,5 +55,88 @@ describe("App", () => {
     await screen.findByRole("heading", { name: "Sorting /" });
     expect(screen.getByText(/no photos to sort/i)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Connect" })).not.toBeInTheDocument();
+  });
+});
+
+// --- Review round trip (issue #5) -----------------------------------------
+//
+// One listing serves every consumer: the Source Folder "/", the folder
+// browser, and the Destination Folder picker. Thumbnails are stubbed at
+// the global fetch the real loader falls back to (every /thumb miss →
+// no-preview card), so the loader's own contract is untouched.
+
+const PHOTOS_ROOT_XML = `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">
+<D:response><D:href>/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/Archive/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/a.jpg</D:href><D:propstat><D:prop><D:resourcetype/><D:getlastmodified>Fri, 01 Jan 2026 10:00:00 GMT</D:getlastmodified><D:getetag>"a"</D:getetag><D:getcontentlength>1024</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/b.jpg</D:href><D:propstat><D:prop><D:resourcetype/><D:getlastmodified>Sat, 02 Jan 2026 10:00:00 GMT</D:getlastmodified><D:getetag>"b"</D:getetag><D:getcontentlength>2048</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+</D:multistatus>`;
+
+const reviewFetch = vi.fn(async (url) => {
+  if (url === "/dav" || url === "/dav/") {
+    return { ok: true, status: 207, text: async () => PHOTOS_ROOT_XML };
+  }
+  throw new Error(`no fixture for ${url}`);
+});
+
+async function startSortieOnRoot(user) {
+  render(<App clientFactory={(options) => new WebDAVClient({ ...options, fetchImpl: reviewFetch })} />);
+  await user.type(screen.getByLabelText(/server url/i), "http://dav.test/");
+  await user.type(screen.getByLabelText(/username/i), "alice");
+  await user.type(screen.getByLabelText(/password/i), "secret");
+  await user.click(screen.getByRole("button", { name: /browse/i }));
+  await screen.findByRole("heading", { name: /^\/$/ });
+  await user.click(screen.getByRole("button", { name: "Use this folder" }));
+  await user.click(screen.getByRole("button", { name: /start sorting/i }));
+  await screen.findByRole("heading", { name: "Sorting /" });
+}
+
+describe("App review round trip", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reopens a reviewed photo in the sorting screen without deleting its Decision", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 })));
+    const user = userEvent.setup();
+
+    await startSortieOnRoot(user);
+    await user.click(screen.getByRole("button", { name: "Skip" })); // a.jpg
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await user.click(screen.getByRole("button", { name: "Skip" })); // b.jpg: implicit Done
+
+    await screen.findByRole("heading", { name: /review decisions/i });
+    expect(screen.getByText("a.jpg")).toBeInTheDocument();
+    expect(screen.getByText("b.jpg")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
+
+    // Positioned on that photo, Decision intact — Done returns to Review
+    // with the row still listed as a Skip.
+    expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByRole("heading", { name: /review decisions/i });
+    const rowA = screen.getByText("a.jpg").closest("li");
+    expect(within(rowA).getByText("Skip")).toBeInTheDocument();
+  });
+
+  it("a new Decision made after reopening replaces the old one", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 })));
+    const user = userEvent.setup();
+
+    await startSortieOnRoot(user);
+    await user.click(screen.getByRole("button", { name: "Skip" })); // a.jpg → Skip
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await user.click(screen.getByRole("button", { name: "Skip" })); // b.jpg: implicit Done
+    await screen.findByRole("heading", { name: /review decisions/i });
+
+    await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
+    await user.click(await screen.findByRole("button", { name: "Choose Archive" }));
+
+    // Re-deciding the last photo is an implicit Done → back at Review.
+    await screen.findByRole("heading", { name: /review decisions/i });
+    const rowA = screen.getByText("a.jpg").closest("li");
+    expect(within(rowA).getByText(/archive/i)).toBeInTheDocument();
+    expect(within(rowA).queryByText("Skip")).not.toBeInTheDocument();
   });
 });

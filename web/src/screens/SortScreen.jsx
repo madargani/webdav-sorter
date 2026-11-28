@@ -16,6 +16,10 @@
 //                every change goes through onDecide / onRevoke, which
 //                persist to localStorage immediately.
 //   droppedCount Resume info: stored Decisions whose files vanished.
+//   focusPath    Optional photo path reopened from the Review List: the
+//                screen opens positioned on that photo without deleting
+//                its Decision (a new Decision there replaces it). Cleared
+//                by the parent once the user decides that photo again.
 //   onDecide     (path, decision) — decision is {type:"skip"} or
 //                {type:"move", destination:{path,name}}.
 //   onRevoke     (path) — Back: delete that photo's Decision.
@@ -39,6 +43,7 @@ export default function SortScreen({
   recent = [],
   decisions = {},
   droppedCount = 0,
+  focusPath = null,
   onDecide,
   onRevoke,
   onDone,
@@ -70,16 +75,28 @@ export default function SortScreen({
     [connection, thumbLoaderFactory],
   );
 
-  const photo = photos ? currentPhoto(photos, decisions) : null;
-  const backTarget = photos ? previousDecidedPhoto(photos, decisions) : null;
+  const focusedPhoto = focusPath && photos ? photos.find((p) => p.path === focusPath) : null;
+  // A reopened photo is shown even though it is already decided; without a
+  // focus (or once it vanishes from the listing) the queue resumes at the
+  // first undecided photo.
+  const photo = focusedPhoto ?? (photos ? currentPhoto(photos, decisions) : null);
+  // Back from a reopened row revokes the decided photo *before* it
+  // (Q25); the reopened photo's own Decision is never revoked on open.
+  const backTarget = focusedPhoto
+    ? nearestDecidedBefore(photos, decisions, focusedPhoto)
+    : photos
+      ? previousDecidedPhoto(photos, decisions)
+      : null;
 
-  // Deciding the last photo is an implicit Done; no card remains.
+  // Deciding the last photo is an implicit Done; no card remains. A
+  // reopened photo is exempt until the user has decided it again —
+  // otherwise an all-decided Sortie would bounce straight back to Review.
   useEffect(() => {
-    if (!doneCalled.current && photos && allDecided(photos, decisions)) {
+    if (!doneCalled.current && !focusedPhoto && photos && allDecided(photos, decisions)) {
       doneCalled.current = true;
       onDone();
     }
-  }, [photos, decisions, onDone]);
+  }, [photos, decisions, onDone, focusedPhoto]);
 
   if (listError) {
     return (
@@ -194,6 +211,15 @@ function PhotoCard({ photo, loadThumbnail }) {
       <p>{formatBytes(photo.size)}</p>
     </section>
   );
+}
+
+// The decided photo closest before `photo` in queue order, for Back from
+// a reopened row. Null when nothing before it is decided (Back disabled).
+function nearestDecidedBefore(photos, decisions, photo) {
+  for (let i = photos.indexOf(photo) - 1; i >= 0; i -= 1) {
+    if (decisions[photos[i].path]) return photos[i];
+  }
+  return null;
 }
 
 function formatBytes(size) {

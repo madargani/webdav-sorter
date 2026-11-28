@@ -4,12 +4,14 @@
 //
 // App owns the wiring: credentials in memory (password never persisted),
 // the WebDAV client instance, the Source Folder, and the Sortie's
-// Decisions. ConnectScreen (#2) and SortScreen (#3) are implemented; the
-// later screens are stubs with their settled semantics written next to them.
+// Decisions. ConnectScreen (#2), SortScreen (#3), and the Review List
+// (#5) are implemented; the later screens are stubs with their settled
+// semantics written next to them.
 
 import { useState } from "react";
 import ConnectScreen from "./screens/ConnectScreen.jsx";
 import SortScreen from "./screens/SortScreen.jsx";
+import ReviewScreen from "./screens/ReviewScreen.jsx";
 import { createSortie, recordDecision, saveSortie } from "./lib/sortie-store.js";
 import { getRecentFolders } from "./lib/recent-folders.js";
 
@@ -36,6 +38,8 @@ export default function App({ clientFactory } = {}) {
   const [sourceFolder, setSourceFolder] = useState(null);
   const [sortie, setSortie] = useState(null); // persisted Sortie record
   const [droppedCount, setDroppedCount] = useState(0);
+  // Photo path reopened from the Review List; null = normal queue order.
+  const [focusPath, setFocusPath] = useState(null);
 
   function handleStart(start) {
     setConnection({
@@ -45,14 +49,29 @@ export default function App({ clientFactory } = {}) {
     });
     setClient(start.client);
     setSourceFolder(start.sourceFolder);
-    setSortie(start.sortie);
+    // ConnectScreen (#2) sends the reconciled Decisions but not the Sortie
+    // record itself; rebuild one here so Decisions persist from the start.
+    setSortie(
+      start.sortie ?? {
+        ...createSortie({
+          baseUrl: start.serverUrl,
+          username: start.username,
+          sourceFolder: start.sourceFolder,
+        }),
+        decisions: start.decisions ?? {},
+      },
+    );
     setDroppedCount(start.droppedCount);
+    setFocusPath(null);
     setScreen(SCREENS.SORT);
   }
 
-  /** Record one Decision; it is persisted synchronously by recordDecision. */
+  /** Record one Decision; it is persisted synchronously by recordDecision.
+   * Deciding a photo reopened from Review returns the queue to normal
+   * order (the new Decision replaced the old one). */
   function handleDecide(path, decision) {
     setSortie((previous) => recordDecision(previous, path, decision));
+    setFocusPath((focused) => (focused === path ? null : focused));
   }
 
   /** Revoke one photo's Decision (Back on the Sort screen); persists immediately. */
@@ -80,6 +99,7 @@ export default function App({ clientFactory } = {}) {
           recent={connection ? getRecentFolders(connection.serverUrl) : []}
           decisions={sortie?.decisions ?? {}}
           droppedCount={droppedCount}
+          focusPath={focusPath}
           onDecide={handleDecide}
           onRevoke={handleRevoke}
           onDone={() => setScreen(SCREENS.REVIEW)}
@@ -87,8 +107,12 @@ export default function App({ clientFactory } = {}) {
       )}
       {screen === SCREENS.REVIEW && (
         <ReviewScreen
+          connection={connection}
           decisions={sortie?.decisions ?? {}}
-          onEdit={() => setScreen(SCREENS.SORT)}
+          onReopen={(path) => {
+            setFocusPath(path);
+            setScreen(SCREENS.SORT);
+          }}
           onConfirm={() => setScreen(SCREENS.EXECUTE)}
         />
       )}
@@ -104,19 +128,6 @@ export default function App({ clientFactory } = {}) {
         />
       )}
     </main>
-  );
-}
-
-// TODO ReviewScreen (#5): read-only list of Decisions (Q13). A row's only
-//   action is reopening that photo in the sorting screen.
-
-function ReviewScreen({ onEdit, onConfirm }) {
-  return (
-    <section>
-      <p>[read-only Decision list]</p>
-      <button onClick={onEdit}>Edit row (→ sorting screen)</button>
-      <button onClick={onConfirm}>Confirm &amp; execute</button>
-    </section>
   );
 }
 
