@@ -91,7 +91,9 @@ export default function App({ clientFactory } = {}) {
 
   return (
     <main className="mx-auto my-8 max-w-[720px]">
-      <h1>WebDAV Sorter</h1>
+      <h1 className="mb-6 text-3xl font-bold uppercase tracking-widest text-fg-bright">
+        WebDAV Sorter
+      </h1>
       {screen === SCREENS.CONNECT && (
         <ConnectScreen onStart={handleStart} clientFactory={clientFactory} />
       )}

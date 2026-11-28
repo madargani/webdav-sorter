@@ -114,8 +114,10 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   const startDisabled = !validUrl(serverUrl) || !username || !password || !sourceFolder;
 
   return (
-    <section>
-      <h2>Connect</h2>
+    <section className="flex flex-col gap-4">
+      <h2 className="border-b border-border pb-2 text-xl font-bold uppercase tracking-widest text-fg-bright">
+        Connect
+      </h2>
       {resume ? (
         <div>
           <p>
@@ -156,7 +158,9 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
               />
-            </label>{" "}
+            </label>
+          </p>
+          <p>
             <label>
               Password{" "}
               <input
@@ -201,7 +205,7 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
           )}
           {browseError && <p role="alert">{browseError}</p>}
           {startError && <p role="alert">{startError}</p>}
-          <p>
+          <p className="flex justify-center">
             <button onClick={start} disabled={startDisabled}>
               Start sorting
             </button>
