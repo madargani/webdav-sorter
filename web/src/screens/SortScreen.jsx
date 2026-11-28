@@ -226,7 +226,7 @@ function PhotoCard({ photo, loadThumbnail, onSwipeLeft = () => {} }) {
   return (
     <section
       aria-label={`Photo ${photo.name}`}
-      style={{ border: "1px solid #ccc", padding: "1rem", touchAction: "pan-y" }}
+      className="touch-pan-y border border-border bg-bg-raised p-4"
       onPointerDown={(event) => {
         swipeStart.current = event.clientX;
       }}
@@ -246,7 +246,7 @@ function PhotoCard({ photo, loadThumbnail, onSwipeLeft = () => {} }) {
         <img
           src={thumbUrl}
           alt={photo.name}
-          style={{ maxWidth: "100%" }}
+          className="max-w-full"
           onError={() => {
             URL.revokeObjectURL(thumbUrl);
             setThumbUrl(null);

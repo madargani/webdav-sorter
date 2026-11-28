@@ -39,7 +39,7 @@ export default function ReviewScreen({
       {rows.length === 0 ? (
         <p>No Decisions yet.</p>
       ) : (
-        <ul style={{ listStyle: "none", padding: 0 }}>
+        <ul className="list-none p-0">
           {rows.map(([path, decision]) => (
             <Row
               key={path}
@@ -92,19 +92,11 @@ function Row({ path, decision, loadThumbnail, onReopen }) {
   }, [path, name, loadThumbnail]);
 
   return (
-    <li
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "0.75rem",
-        border: "1px solid #ccc",
-        padding: "0.5rem",
-      }}
-    >
+    <li className="flex items-center gap-3 border border-border bg-bg-raised p-2">
       {thumbUrl === undefined && <span>Loading preview…</span>}
       {thumbUrl === null && <span role="status">No preview available.</span>}
       {typeof thumbUrl === "string" && (
-        <img src={thumbUrl} alt={name} style={{ width: 64, height: 64, objectFit: "cover" }} />
+        <img src={thumbUrl} alt={name} className="h-16 w-16 object-cover" />
       )}
       <span>{name}</span>
       <span>{decision.type === "move" ? `→ ${decision.destination.name}` : "Skip"}</span>

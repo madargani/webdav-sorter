@@ -90,7 +90,7 @@ export default function App({ clientFactory } = {}) {
   }
 
   return (
-    <main style={{ fontFamily: "sans-serif", maxWidth: 720, margin: "2rem auto" }}>
+    <main className="mx-auto my-8 max-w-[720px]">
       <h1>WebDAV Sorter</h1>
       {screen === SCREENS.CONNECT && (
         <ConnectScreen onStart={handleStart} clientFactory={clientFactory} />

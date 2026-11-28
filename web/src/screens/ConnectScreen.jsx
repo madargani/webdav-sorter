@@ -141,7 +141,7 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
                 aria-label="Server URL"
                 value={serverUrl}
                 onChange={(event) => setServerUrl(event.target.value)}
-                style={{ width: "100%" }}
+                className="w-full"
               />
             </label>
           </p>
@@ -194,7 +194,7 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
 function FolderBrowser({ browsing, onOpen, onUse }) {
   const { path, folders } = browsing;
   return (
-    <div style={{ border: "1px solid #ccc", padding: "0.5rem 1rem" }}>
+    <div className="border border-border bg-bg-raised p-2 px-4">
       <h3>{path}</h3>
       {folders.length === 0 && <p>No subfolders.</p>}
       <ul>

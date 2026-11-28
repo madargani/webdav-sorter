@@ -61,7 +61,7 @@ export default function ExecuteScreen({
         aria-valuenow={String(moved)}
         max={total}
         value={moved}
-        style={{ width: "100%" }}
+        className="w-full"
       />
       <p>
         Moved {moved} of {total} {percent}% {total > 0 && moved < total ? "— in progress" : ""}

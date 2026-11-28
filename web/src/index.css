@@ -1,0 +1,100 @@
+/* Theme foundation (spec #10, ticket #11).
+ *
+ * The 16 semantic color slots are defined ONCE here as CSS custom
+ * properties via Tailwind v4's `@theme` — every utility (bg-bg,
+ * text-fg-muted, border-border-strong, …) resolves to these variables,
+ * and components reference slots only, never raw colors.
+ *
+ * A theme is a `data-theme="…"` attribute on the document root that
+ * overrides the 16 variables. The values below are the phosphor-green
+ * dark theme, which is also the default (see [data-theme="phosphor-green"]);
+ * later themes override the same variables the same way.
+ */
+
+@import "tailwindcss";
+
+@theme {
+  /* The 16 semantic slots (frozen contract, spec #10). */
+  --color-bg: #0a0f0a;
+  --color-bg-raised: #121a12;
+  --color-fg: #35e05a;
+  --color-fg-muted: #4a7a52;
+  --color-fg-bright: #52ffa8;
+  --color-border: #1f3a24;
+  --color-border-strong: #2f5a38;
+  --color-focus: #52ffa8;
+  --color-primary: #23a34a;
+  --color-primary-fg: #04120a;
+  --color-accent: #5ef1c2;
+  --color-success: #3fb950;
+  --color-warning: #d29922;
+  --color-danger: #f85149;
+  --color-danger-fg: #160505;
+  --color-overlay: rgb(4 12 5 / 0.8);
+
+  /* Monospace everywhere: JetBrains Mono with terminal fallbacks. */
+  --font-sans:
+    "JetBrains Mono", "Cascadia Mono", "Fira Code", ui-monospace,
+    "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-mono:
+    "JetBrains Mono", "Cascadia Mono", "Fira Code", ui-monospace,
+    "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* The default theme: phosphor-green dark. The @theme values above are
+ * this theme, so the app is already correct before any attribute lands;
+ * this block makes the attribute mechanism explicit and complete. */
+[data-theme="phosphor-green"] {
+  --color-bg: #0a0f0a;
+  --color-bg-raised: #121a12;
+  --color-fg: #35e05a;
+  --color-fg-muted: #4a7a52;
+  --color-fg-bright: #52ffa8;
+  --color-border: #1f3a24;
+  --color-border-strong: #2f5a38;
+  --color-focus: #52ffa8;
+  --color-primary: #23a34a;
+  --color-primary-fg: #04120a;
+  --color-accent: #5ef1c2;
+  --color-success: #3fb950;
+  --color-warning: #d29922;
+  --color-danger: #f85149;
+  --color-danger-fg: #160505;
+  --color-overlay: rgb(4 12 5 / 0.8);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-fg);
+  }
+
+  /* Terminal chrome: boxy fields and buttons, no rounded corners. */
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    background-color: var(--color-bg-raised);
+    color: var(--color-fg);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0;
+    padding: 0.25rem 0.75rem;
+  }
+
+  button:disabled {
+    color: var(--color-fg-muted);
+    cursor: not-allowed;
+  }
+
+  button:not(:disabled):hover {
+    border-color: var(--color-fg-bright);
+  }
+
+  /* Focus states are clearly visible on every interactive element,
+   * driven by the `focus` slot. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 1px;
+  }
+}
