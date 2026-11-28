@@ -44,6 +44,38 @@ The three **Destination Folders** most recently targeted by a confirmed
 **Batch**, most-recent first, persisted across **Sorties**. Choosing a
 folder without executing a **Batch** does not refresh them.
 
+### Phases
+
+The tool moves through five phases; each is shown on its own screen.
+
+**Connect**:
+The phase before a **Sortie** begins: entering server credentials,
+choosing the **Source Folder**, and optionally resuming a stored
+**Sortie**.
+_Avoid_: login, setup
+
+**Sort**:
+The phase where the user walks the photo queue and records a
+**Decision** for each photo.
+
+**Review**:
+The phase after **Sort** where the user inspects the **Review List**
+and may reopen photos to change their **Decisions**.
+
+**Execute**:
+The phase where the confirmed **Batch** of **Moves** runs, after user
+confirmation.
+
+**Complete**:
+The final phase: the batch report of **Moves** that succeeded,
+**Failures**, and **Conflicts**. Ends the **Sortie**.
+
+**Resume**:
+Reopening a stored **Sortie** at **Connect**: its **Decisions** are
+reconciled against the current contents of the **Source Folder**, and
+photos that no longer exist are dropped from the queue.
+_Avoid_: restore, continue
+
 ### Decisions and execution
 
 **Decision**:
