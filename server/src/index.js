@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
+import { evictThumbCache } from "./thumb-cache.js";
 
 const PORT = Number(process.env.PORT ?? 3001);
 const THUMB_DIR = process.env.THUMB_DIR ?? ".cache/thumbs";
@@ -37,10 +38,14 @@ function send(res, status, body, type = "text/plain") {
   res.end(body);
 }
 
-function targetUrl(req, urlPath) {
-  const base = req.headers["x-webdav-base"];
+/** Resolve `urlPath` against the request's base URL (always a directory). */
+function resolveAgainstBase(base, urlPath) {
   if (!base) throw new Error("missing x-webdav-base header");
   return new URL(urlPath, base.endsWith("/") ? base : base + "/");
+}
+
+function targetUrl(req, urlPath) {
+  return resolveAgainstBase(req.headers["x-webdav-base"], urlPath);
 }
 
 function forwardHeaders(req) {
@@ -60,17 +65,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
 
-    // --- CORS for the dev frontend (proxy is the only origin in prod) ---
-    res.setHeader("access-control-allow-origin", req.headers.origin ?? "*");
-    res.setHeader(
-      "access-control-allow-headers",
-      "authorization, content-type, depth, destination, overwrite, x-webdav-base",
-    );
-    res.setHeader("access-control-allow-methods", "GET, PROPFIND, MOVE, OPTIONS");
-    if (req.method === "OPTIONS") {
-      res.writeHead(204).end();
-      return;
-    }
+    // No CORS handling: the browser is same-origin with this proxy (the
+    // vite dev server proxies /dav and /thumb; ADR 0001), so every request
+    // arrives same-origin and preflight never happens.
 
     // --- WebDAV pass-through: everything under /dav/* ---
     if (url.pathname.startsWith("/dav/")) {
@@ -119,7 +116,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(cached);
       }
 
-      const origin = new URL(photoPath, base.endsWith("/") ? base : base + "/");
+      const origin = resolveAgainstBase(base, photoPath);
       const upstream = await fetch(origin, {
         headers: { authorization: req.headers.authorization ?? "" },
       });
@@ -131,7 +128,10 @@ const server = http.createServer(async (req, res) => {
         .webp({ quality: 80 })
         .toBuffer();
       await writeFile(cachePath, thumb);
-      // TODO: enforce THUMB_MAX_BYTES by evicting oldest thumbnails.
+      // Best-effort: a cache-GC failure must not fail the thumbnail.
+      await evictThumbCache({ dir: THUMB_DIR, maxBytes: THUMB_MAX_BYTES }).catch((err) =>
+        console.error("thumb cache eviction failed:", err),
+      );
       res.writeHead(200, { "content-type": "image/webp", "content-length": thumb.length });
       return res.end(thumb);
     }
