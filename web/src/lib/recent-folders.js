@@ -40,8 +40,8 @@ export function getRecentFolders(baseUrl) {
  * Refresh Recent Folders with chosen destinations, in choice order.
  *
  * @param {string} baseUrl WebDAV server base URL; trailing slash optional.
- * @param {Array<{path: string, name: string}>} destinations The Destination
- *   Folders targeted by the batch, in queue order. Each use promotes its
+ * @param {Array<{path: string, name: string}>} destinations Destination
+ *   Folders chosen by the user, in choice order. Each use promotes its
  *   folder to slot 1 (strict recency); duplicates are ignored. Only the
  *   three most recent are kept.
  * @returns {Array<{path: string, name: string, usedAt: string}>} The stored list, most-recent first.

@@ -209,6 +209,49 @@ describe("App Recent Folders refresh on choice", () => {
       .map((button) => button.textContent);
     expect(names).toEqual(["A", "B"]);
   });
+
+  it("a change of mind leaves every chosen folder promoted — re-deciding keeps both", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
+    // Pre-seeded recency: only /A, older than anything about to happen.
+    localStorage.setItem(
+      "webdav-sorter:recent:v1:http://dav.test",
+      JSON.stringify([{ path: "/A", name: "A", usedAt: "2026-01-01T00:00:00.000Z" }]),
+    );
+    const user = userEvent.setup();
+    await startSortieOnRoot(user);
+
+    // Decide both photos (implicit Done), then reopen a.jpg twice to
+    // change its mind: /Archive via the picker, then /A via the
+    // quick-choose.
+    await user.click(screen.getByRole("button", { name: "Skip" })); // a.jpg
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await user.click(screen.getByRole("button", { name: "Skip" })); // b.jpg
+    await screen.findByRole("heading", { name: /review decisions/i });
+
+    // Reopen #1: choice 1 — /Archive via the picker.
+    await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
+    const pickerDialog = await screen.findByRole("dialog", {
+      name: "Choose the Destination Folder",
+    });
+    await user.click(within(pickerDialog).getByRole("button", { name: "Archive" }));
+    await user.click(within(pickerDialog).getByRole("button", { name: "Set Destination Folder" }));
+    await screen.findByRole("heading", { name: /review decisions/i });
+
+    // Reopen #2: choice 2 — /A via the quick-choose, replacing /Archive.
+    await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
+    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await user.click(screen.getByRole("button", { name: "A" }));
+    await screen.findByRole("heading", { name: /review decisions/i });
+
+    // Both choices survived: /A most recent, /Archive still promoted —
+    // the replaced choice is not rolled back.
+    const recent = JSON.parse(
+      localStorage.getItem("webdav-sorter:recent:v1:http://dav.test"),
+    );
+    expect(recent.map((entry) => entry.path)).toEqual(["/A", "/Archive"]);
+  });
 });
 
 // --- Execute Batch round trip (issue #6) ------------------------------------
