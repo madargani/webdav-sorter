@@ -17,10 +17,13 @@ import { mkdirSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { evictThumbCache } from "./thumb-cache.js";
+import { createStaticHandler } from "./static.js";
 
 const PORT = Number(process.env.PORT ?? 3001);
 const THUMB_DIR = process.env.THUMB_DIR ?? ".cache/thumbs";
 const THUMB_MAX_BYTES = Number(process.env.THUMB_MAX_BYTES ?? 500 * 1024 * 1024);
+// Built SPA (web/dist) — present in the Docker image, absent in dev.
+const STATIC_DIR = process.env.STATIC_DIR ?? path.resolve(import.meta.dirname, "../../web/dist");
 const THUMB_SIZE = 512;
 // Photo formats handled by sharp (Q18). RAW files are sortable but render
 // as no-preview cards; videos are out of scope for v1 (Q19).
@@ -29,6 +32,7 @@ const THUMB_FORMATS = new Set([
 ]);
 
 mkdirSync(THUMB_DIR, { recursive: true });
+const staticHandler = createStaticHandler(STATIC_DIR);
 
 function send(res, status, body, type = "text/plain") {
   res.writeHead(status, {
@@ -135,6 +139,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "image/webp", "content-length": thumb.length });
       return res.end(thumb);
     }
+
+    // --- Built SPA (production/Docker: the proxy serves web/dist) ---
+    if (await staticHandler(req, res, url.pathname)) return;
 
     return send(res, 404, "not found\n");
   } catch (err) {

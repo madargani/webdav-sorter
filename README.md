@@ -34,7 +34,9 @@ NODE_EXTRA_CA_CERTS=/path/to/internal-ca.pem npm run dev:server
 NODE_OPTIONS=--use-openssl-ca npm run dev:server
 ```
 
-Both apply equally to `npm start` in production. They configure the
+Both apply equally to `npm start` in production — and inside the Docker
+image; see **Deploy → Private CA in the container** for the `-e`/bind-mount
+wiring. They configure the
 proxy's outbound requests to the WebDAV server (`/dav`, `/thumb`); the
 browser side needs nothing. `NODE_EXTRA_CA_CERTS` is read at process
 start, so it must be set by the shell (or a wrapper that re-execs the
@@ -91,3 +93,54 @@ always tears down with `docker compose down -v`):
 ```
 
 It is idempotent and leaves the seed folder untouched.
+
+## Deploy
+
+One image, one port: the Node proxy serves the built SPA (`web/dist`)
+alongside the `/dav` and `/thumb` routes, so the container needs no
+WebDAV credentials and stores nothing but a thumbnail cache.
+
+```sh
+docker compose -f compose.deploy.yml up -d   # http://localhost:3001
+```
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `WEBDAV_SORTER_PORT` | `3001` | host port for the app |
+| `THUMB_DIR` | `/data/thumbs` | named volume `webdav-sorter-thumbs`; pure cache, safe to drop |
+| `THUMB_MAX_BYTES` | `500 MiB` | cache cap |
+| `NODE_EXTRA_CA_CERTS` | — | path to a private CA, e.g. `/certs/ca.pem` (see below) |
+
+Prebuilt images are published from CI as
+`ghcr.io/madargani/webdav-sorter` (`latest` on main, version tags on
+`v*`), for `linux/amd64` and `linux/arm64`. `compose.deploy.yml` also
+carries a `build:` line, so it works locally without a pull.
+
+**Heads-up — no auth**: the app has no login of its own. Anyone who can
+reach the port can use it against their own WebDAV server. Run it on a
+trusted network or behind your own reverse proxy / Tailscale.
+
+### Private CA in the container
+
+`NODE_EXTRA_CA_CERTS` is read at process start; the container's `node`
+is PID 1, so plain `-e` wiring works:
+
+```sh
+docker run -p 3001:3001 \
+  -e NODE_EXTRA_CA_CERTS=/certs/ca.pem \
+  -v ./ca.pem:/certs/ca.pem:ro \
+  ghcr.io/madargani/webdav-sorter
+```
+
+(`NODE_OPTIONS=--use-openssl-ca` works the same way, via `-e`.)
+
+### Try it end-to-end
+
+```sh
+docker compose -f compose.deploy.yml --profile demo up -d
+```
+
+Adds the same rclone WebDAV server as the dev stack (`dev`/`devpass`,
+seed photos in `devdata/`), then point the app at
+`http://localhost:8080/` with Source Folder `/photos/`.
+

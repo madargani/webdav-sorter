@@ -1,0 +1,61 @@
+name: webdav-sorter-deploy
+
+# Deployment: app image + thumbnail-cache volume. The WebDAV server is a
+# real server you bring yourself; the rclone service below is an opt-in
+# demo (`--profile demo`) that pairs with ./devdata seed photos.
+#
+# The app has no authentication of its own: anyone who can reach the port
+# can use the tool against their own WebDAV server. Put it on a trusted
+# network or behind your own reverse proxy / Tailscale.
+services:
+  app:
+    image: ghcr.io/madargani/webdav-sorter:latest
+    # Local build fallback so `docker compose up` works without a pull.
+    build: .
+    ports:
+      - "${WEBDAV_SORTER_PORT:-3001}:3001"
+    environment:
+      THUMB_DIR: /data/thumbs
+      # Thumb-cache cap (default 500 MiB):
+      # THUMB_MAX_BYTES: 524288000
+      # Private/internal CA for your WebDAV server (see README → Deploy):
+      # NODE_EXTRA_CA_CERTS: /certs/ca.pem
+    volumes:
+      - thumbs:/data/thumbs
+      # - ./ca.pem:/certs/ca.pem:ro
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # Demo only: throwaway WebDAV server with seed photos, same setup as
+  # the dev docker-compose.yml. `docker compose --profile demo up`
+  webdav:
+    profiles: [demo]
+    image: rclone/rclone:1.68.1
+    command:
+      - serve
+      - webdav
+      - /data
+      - --addr
+      - ":8080"
+      - --user
+      - dev
+      - --pass
+      - devpass
+    ports:
+      - "${WEBDAV_PORT:-8080}:8080"
+    volumes:
+      - ./devdata:/data
+    restart: unless-stopped
+
+volumes:
+  thumbs:
+    name: webdav-sorter-thumbs
