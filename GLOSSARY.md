@@ -40,9 +40,10 @@ never edited in the list itself.
 _Avoid_: summary, confirmation page
 
 **Recent Folders**:
-The three **Destination Folders** most recently targeted by a confirmed
-**Batch**, most-recent first, persisted across **Sorties**. Choosing a
-folder without executing a **Batch** does not refresh them.
+The three **Destination Folders** most recently chosen as a destination
+during sorting, most-recent first, persisted across **Sorties**. Every
+choice — via the quick-choose or the picker — refreshes them immediately;
+an executed **Batch** does not.
 
 ### Phases
 

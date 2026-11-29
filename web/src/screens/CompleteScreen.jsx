@@ -13,7 +13,9 @@
 //   batchRunner   Injectable runBatch stand-in for tests (mirrors
 //                 ExecuteScreen's seam).
 //   stores        Injectable store functions, for tests:
-//                 {clearSortie, recordRecentFolders}.
+//                 {clearSortie}. Recent Folders are not written here —
+//                 they are refreshed by Destination Folder choices
+//                 during sorting (App's handleDecide).
 //   onReturnHome  () — App resets its state and shows the connect
 //                 screen (URL/username remembered per issue #2,
 //                 password dropped).
@@ -23,13 +25,12 @@
 import { useEffect, useState } from "react";
 import { runBatch } from "../lib/batch.js";
 import { clearSortie } from "../lib/sortie-store.js";
-import { recordRecentFolders } from "../lib/recent-folders.js";
 
 const EMPTY_REPORT = { results: [], succeeded: 0, failed: 0, conflicts: 0 };
 
 // Module-level so the default prop never changes identity: the settling
 // effect depends on `stores` and must not re-run on every render.
-const DEFAULT_STORES = { clearSortie, recordRecentFolders };
+const DEFAULT_STORES = { clearSortie };
 
 export default function CompleteScreen({
   results,
@@ -44,15 +45,12 @@ export default function CompleteScreen({
   const [report, setReport] = useState(results ?? EMPTY_REPORT);
   const [retrying, setRetrying] = useState(false);
 
-  // Settle each executed (re)batch: refresh Recent Folders from the
-  // successful Moves (queue order; zero successes refreshes nothing)
-  // and clear the stored Sortie once no retryable Failures remain —
-  // Conflicts are terminal, so a conflicts-only Batch still settles.
+  // Settle each executed (re)batch: clear the stored Sortie once no
+  // retryable Failures remain — Conflicts are terminal, so a
+  // conflicts-only Batch still settles. Recent Folders are not written
+  // here; every Destination Folder choice already refreshed them
+  // (App's handleDecide).
   useEffect(() => {
-    const destinations = report.results
-      .filter((result) => result.ok)
-      .map((result) => result.destination);
-    if (destinations.length > 0) stores.recordRecentFolders(baseUrl, destinations);
     if (report.failed === 0) stores.clearSortie(baseUrl, sourcePath);
   }, [report, baseUrl, sourcePath, stores]);
 

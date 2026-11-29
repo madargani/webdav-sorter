@@ -14,7 +14,7 @@ import ReviewScreen from "./screens/ReviewScreen.jsx";
 import ExecuteScreen from "./screens/ExecuteScreen.jsx";
 import CompleteScreen from "./screens/CompleteScreen.jsx";
 import { revokeDecision, recordDecision } from "./lib/sortie-store.js";
-import { getRecentFolders } from "./lib/recent-folders.js";
+import { getRecentFolders, recordRecentFolders } from "./lib/recent-folders.js";
 
 const SCREENS = {
   CONNECT: "connect",
@@ -44,6 +44,9 @@ export default function App({ clientFactory } = {}) {
   // Batch report from the executed Batch (issue #6), for the Complete
   // screen (issue #7).
   const [batchResults, setBatchResults] = useState(null);
+  // Recent Folders, reactive: refreshed the moment a Destination Folder
+  // is chosen (moved into state so the quick-choose updates mid-Sortie).
+  const [recentFolders, setRecentFolders] = useState([]);
 
   function handleStart(start) {
     setConnection({
@@ -53,6 +56,7 @@ export default function App({ clientFactory } = {}) {
     });
     setClient(start.client);
     setSourceFolder(start.sourceFolder);
+    setRecentFolders(getRecentFolders(start.serverUrl));
     // ConnectScreen (#2) sends the Sortie record it built (preserving
     // resume metadata like createdAt); Decisions persist from the start.
     setSortie(start.sortie);
@@ -67,6 +71,11 @@ export default function App({ clientFactory } = {}) {
   function handleDecide(path, decision) {
     setSortie((previous) => recordDecision(previous, path, decision));
     setFocusPath((focused) => (focused === path ? null : focused));
+    // Every Destination Folder choice refreshes Recent Folders (even a
+    // re-decision that later changes — each choice promotes its folder).
+    if (decision.type === "move" && connection) {
+      setRecentFolders(recordRecentFolders(connection.serverUrl, [decision.destination]));
+    }
   }
 
   /** Revoke one photo's Decision (Back on the Sort screen); persists immediately. */
@@ -87,6 +96,7 @@ export default function App({ clientFactory } = {}) {
     setDroppedCount(0);
     setFocusPath(null);
     setBatchResults(null);
+    setRecentFolders([]);
   }
 
   return (
@@ -102,7 +112,7 @@ export default function App({ clientFactory } = {}) {
           client={client}
           connection={connection}
           sourceFolder={sourceFolder}
-          recent={connection ? getRecentFolders(connection.serverUrl) : []}
+          recent={recentFolders}
           decisions={sortie?.decisions ?? {}}
           droppedCount={droppedCount}
           focusPath={focusPath}

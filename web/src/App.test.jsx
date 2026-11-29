@@ -145,6 +145,72 @@ describe("App review round trip", () => {
   });
 });
 
+// --- Recent Folders refresh on choice ---------------------------------------
+//
+// Recent Folders are now refreshed by every Destination Folder *choice*
+// during sorting (picker or quick-choose), not by the executed Batch.
+// These test App's wiring: the choice reaches the store and the
+// quick-choose reflects it on the very next photo, mid-Sortie.
+
+describe("App Recent Folders refresh on choice", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("a picker choice joins the quick-choose immediately, on the next photo", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
+    const user = userEvent.setup();
+    await startSortieOnRoot(user);
+
+    // Nothing chosen yet: the empty notice stands in.
+    expect(screen.getByText(/no recent destination folders yet/i)).toBeInTheDocument();
+
+    // a.jpg → /Archive via the picker.
+    await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
+    const pickerDialog = await screen.findByRole("dialog", {
+      name: "Choose the Destination Folder",
+    });
+    await user.click(within(pickerDialog).getByRole("button", { name: "Archive" }));
+    await user.click(within(pickerDialog).getByRole("button", { name: "Set Destination Folder" }));
+
+    // b.jpg is up: the quick-choose offers Archive already, same Sortie —
+    // no batch executed in between.
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
+    expect(within(quickChoose).getByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/no recent destination folders yet/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("a quick-choose click promotes that folder to most-recent on the next photo", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
+    // Pre-seeded recency: B was used more recently than A.
+    localStorage.setItem(
+      "webdav-sorter:recent:v1:http://dav.test",
+      JSON.stringify([
+        { path: "/B", name: "B", usedAt: "2026-01-02T00:00:00.000Z" },
+        { path: "/A", name: "A", usedAt: "2026-01-01T00:00:00.000Z" },
+      ]),
+    );
+    const user = userEvent.setup();
+    await startSortieOnRoot(user);
+
+    // a.jpg → /A via the quick-choose.
+    const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
+    await user.click(within(quickChoose).getByRole("button", { name: "A" }));
+
+    // b.jpg is up: A has been promoted ahead of B.
+    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    const refreshed = screen.getByRole("region", { name: /recent destination folders/i });
+    const names = within(refreshed)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(names).toEqual(["A", "B"]);
+  });
+});
+
 // --- Execute Batch round trip (issue #6) ------------------------------------
 //
 // Full machine pass: connect → sort → review → execute → complete. The

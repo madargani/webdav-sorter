@@ -1,6 +1,6 @@
 // Recent Folders quick-choose (issue #15, terms: see ../GLOSSARY.md).
 //
-// The Destination Folders most recently targeted by a confirmed Batch
+// The Destination Folders most recently chosen as a destination
 // (lib/recent-folders.js), offered on the Sort screen as one-click
 // Destination Folder choices: clicking one hands the Destination Folder
 // to the caller, which records the photo's Decision without opening the
@@ -12,9 +12,9 @@
 //
 // Prop contract:
 //   recent    Recent Folders, [{path, name, usedAt}], most-recent first
-//             (from getRecentFolders). Read-only: choosing here never
-//             refreshes the list — only a confirmed Batch does
-//             (lib/recent-folders.js).
+//             (kept reactive by the caller via App's handleDecide —
+//             every choice, here or in the DirectoryPicker, refreshes
+//             the list; lib/recent-folders.js).
 //   onChoose  (destination) — the user picked a quick-choose folder;
 //             destination is {path, name}. The caller records the
 //             Decision.

@@ -1,13 +1,13 @@
 // Complete screen behavior tests (issue #7, terms: see ../GLOSSARY.md).
 //
 // The screen is rendered directly with its public props; the Batch
-// runner and the store functions (Sortie clearing, Recent Folders) are
-// injected seams, so no network or localStorage is touched. The real
-// runBatch / stores have their own tests. The screen's job: report the
-// Batch (successes, retryable Failures, terminal Conflicts), re-run
-// only the failed Moves on demand, refresh Recent Folders from the
-// successful Moves of every executed (re)batch, clear the stored
-// Sortie once no retryable Failures remain, and hand control back.
+// runner and the store function (Sortie clearing) are injected seams,
+// so no network or localStorage is touched. The real runBatch / store
+// have their own tests. The screen's job: report the Batch (successes,
+// retryable Failures, terminal Conflicts), re-run only the failed Moves
+// on demand, clear the stored Sortie once no retryable Failures remain,
+// and hand control back. Recent Folders are NOT touched here: they are
+// refreshed by Destination Folder choices during sorting (App).
 
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -206,32 +206,15 @@ describe("Complete screen Sortie clearing", () => {
 });
 
 describe("Complete screen Recent Folders", () => {
-  it("refreshes Recent Folders from the successful Moves, in queue order", () => {
-    const report = {
-      results: [
-        { path: "/Photos/a.jpg", destination: { path: "/Archive", name: "Archive" }, ok: true, conflict: false },
-        { path: "/Photos/b.jpg", destination: { path: "/Vault", name: "Vault" }, ok: false, conflict: true },
-        { path: "/Photos/d.jpg", destination: { path: "/Family", name: "Family" }, ok: true, conflict: false },
-      ],
-      succeeded: 2,
-      failed: 0,
-      conflicts: 1,
-    };
-    const { stores } = renderComplete({ report });
-
-    expect(stores.recordRecentFolders).toHaveBeenCalledTimes(1);
-    expect(stores.recordRecentFolders).toHaveBeenCalledWith(BASE_URL, [
-      { path: "/Archive", name: "Archive" },
-      { path: "/Family", name: "Family" },
-    ]);
-  });
-
-  it("a (re)batch with zero successes refreshes nothing", () => {
-    const { stores } = renderComplete({ report: CONFLICTS_ONLY_REPORT });
+  // Recent Folders are refreshed by Destination Folder choices during
+  // sorting (App), never by the executed Batch — the choice already
+  // promoted its folder when it was made.
+  it("does not refresh Recent Folders when the batch settles", () => {
+    const { stores } = renderComplete({ report: CLEAN_REPORT });
     expect(stores.recordRecentFolders).not.toHaveBeenCalled();
   });
 
-  it("refreshes again from the successes of a retry re-batch", async () => {
+  it("does not refresh Recent Folders after a retry re-batch", async () => {
     const user = userEvent.setup();
     const batchRunner = vi.fn(async () => ({
       results: [
@@ -245,13 +228,7 @@ describe("Complete screen Recent Folders", () => {
 
     await user.click(screen.getByRole("button", { name: /retry failed/i }));
 
-    expect(stores.recordRecentFolders).toHaveBeenCalledTimes(2);
-    // The re-batch's successful Moves in queue order; duplicates are
-    // fine — recordRecentFolders de-duplicates by path.
-    expect(stores.recordRecentFolders).toHaveBeenLastCalledWith(BASE_URL, [
-      { path: "/Archive", name: "Archive" },
-      { path: "/Archive", name: "Archive" },
-    ]);
+    expect(stores.recordRecentFolders).not.toHaveBeenCalled();
   });
 });
 

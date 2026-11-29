@@ -7,7 +7,8 @@
 //                (never persisted), used for authorized /thumb fetches.
 //   sourceFolder {path, name}
 //   recent       Optional Recent Folders, most-recent first (from the
-//                lib/recent-folders.js store). Rendered by the Sort
+//                lib/recent-folders.js store, kept reactive by App).
+//                Rendered by the Sort
 //                screen as the RecentFolders quick-choose (one-click
 //                Destination Folder choices, issue #15).
 //                Destination-only — never shown in a Source Folder
@@ -178,7 +179,8 @@ export default function SortScreen({
           />
           {/* Quick-choose (issue #15): one-click Destination Folder Decisions
             * without opening the picker. Destination-only — never rendered in
-            * a Source Folder context; choosing never refreshes the list. */}
+            * a Source Folder context; every choice refreshes the list
+            * (App's handleDecide), so it is already up to date here. */}
           <RecentFolders
             recent={recent}
             onChoose={(destination) => onDecide(photo.path, { type: "move", destination })}

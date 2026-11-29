@@ -1,16 +1,13 @@
-// Recent Folders (issue #4, terms: see ../../GLOSSARY.md).
+// Recent Folders (terms: see ../../GLOSSARY.md).
 //
-// The three Destination Folders most recently targeted by a *confirmed
-// Batch*, most-recent first, persisted in localStorage per server.
-// They are refreshed ONLY by executed Batches — choosing a folder in
-// the DirectoryPicker never writes here (that is the caller's contract,
-// not this module's).
+// The three Destination Folders most recently *chosen* as a destination
+// during sorting, most-recent first, persisted in localStorage per
+// server. Every choice refreshes them — via the quick-choose or the
+// DirectoryPicker, in App's handleDecide; a re-decision that later
+// changes still leaves each earlier choice promoted. The executed
+// Batch never writes here.
 //
-// Within one batch the completion order of Moves is nondeterministic
-// (3 in parallel), so recency falls back to queue order: the *last*
-// destination in the queue is the most recent use. Processing the
-// queue in order and promoting each use to slot 1 yields that ranking
-// and de-duplicates by path for free.
+// A single call records one or more destinations in queue order.
 
 const KEY_PREFIX = "webdav-sorter:recent:v1:";
 const MAX_RECENT = 3;
@@ -40,7 +37,7 @@ export function getRecentFolders(baseUrl) {
 }
 
 /**
- * Refresh Recent Folders after an executed Batch.
+ * Refresh Recent Folders with chosen destinations, in choice order.
  *
  * @param {string} baseUrl WebDAV server base URL; trailing slash optional.
  * @param {Array<{path: string, name: string}>} destinations The Destination
