@@ -13,6 +13,7 @@
 import http from "node:http";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
 import { mkdirSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
@@ -65,7 +66,19 @@ function forwardHeaders(req) {
   return h;
 }
 
-const server = http.createServer(async (req, res) => {
+/**
+ * Create the proxy's request handler. Pinned deployments (ADR 0002) set
+ * `WEBDAV_BASE_URL`; the pinned value is read from the environment per
+ * process (the proxy stays stateless) and enforced server-side — requests
+ * targeting any other host via `x-webdav-base` or `?base=` are rejected.
+ * Unset, behavior is unchanged from ADR 0001.
+ *
+ * Exported (with an injectable env) so tests can drive the HTTP edge.
+ */
+export function createProxyHandler(env = process.env) {
+  const pinnedBase = parsePinnedBase(env.WEBDAV_BASE_URL);
+
+  return async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
 
@@ -73,8 +86,16 @@ const server = http.createServer(async (req, res) => {
     // vite dev server proxies /dav and /thumb; ADR 0001), so every request
     // arrives same-origin and preflight never happens.
 
+    // --- Pin state for the frontend (single source of truth, #21) ---
+    if (url.pathname === "/config" && req.method === "GET") {
+      return send(res, 200, JSON.stringify({ webdavBaseUrl: pinnedBase }), "application/json");
+    }
+
     // --- WebDAV pass-through: everything under /dav/* ---
     if (url.pathname.startsWith("/dav/")) {
+      if (!baseMatchesPin(req.headers["x-webdav-base"])) {
+        return send(res, 403, pinRejectedMessage(req.headers["x-webdav-base"]));
+      }
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
@@ -106,6 +127,7 @@ const server = http.createServer(async (req, res) => {
       const photoPath = url.searchParams.get("photoPath");
       const etag = url.searchParams.get("etag");
       if (!base || !photoPath) return send(res, 400, "base and photoPath required\n");
+      if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
       const ext = path.extname(photoPath).toLowerCase();
       if (!THUMB_FORMATS.has(ext)) return send(res, 415, "no thumbnail for this format\n");
@@ -149,11 +171,52 @@ const server = http.createServer(async (req, res) => {
     if (status === 500) console.error(err);
     return send(res, status, `${err.message ?? "internal error"}\n`);
   }
-});
+  };
+
+  /** Pinned deployments forward to exactly one origin (ADR 0002). */
+  function baseMatchesPin(base) {
+    if (pinnedBase == null) return true; // unpinned: today's behavior
+    if (base == null) return false;
+    try {
+      return normalizeBase(base) === normalizeBase(pinnedBase);
+    } catch {
+      return false;
+    }
+  }
+
+  function pinRejectedMessage(base) {
+    return `this deployment is pinned to ${pinnedBase} (WEBDAV_BASE_URL); refusing request for ${base ?? "no base"}\n`;
+  }
+}
+
+/** Normalize a base for comparison: `http://h/x` ≡ `http://h/x/`. */
+function normalizeBase(base) {
+  const href = new URL(base).href;
+  return href.endsWith("/") ? href.slice(0, -1) : href;
+}
+
+/** The pinned base, or null when WEBDAV_BASE_URL is unset/empty. */
+function parsePinnedBase(value) {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  try {
+    new URL(trimmed);
+  } catch {
+    throw new Error(`WEBDAV_BASE_URL is not a valid URL: ${trimmed}`);
+  }
+  return trimmed;
+}
 
 // TODO (build plan): Batch execution stays in the browser via the /dav
 // passthrough — concurrency 3, one retry per file (Q26).
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`webdav-sorter proxy listening on :${PORT}`);
-});
+const server = http.createServer(createProxyHandler());
+
+// Only listen when run as the entry point, so tests can import the
+// handler factory without binding a port.
+const isEntryPoint = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isEntryPoint) {
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`webdav-sorter proxy listening on :${PORT}`);
+  });
+}
