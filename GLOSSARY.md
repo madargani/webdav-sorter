@@ -1,10 +1,35 @@
 # WebDAV Sorter
 
-A tool for a single user to organize photos living on a WebDAV server by
-moving them, one at a time, into destination folders — then executing the
-moves as a batch.
+A tool for a single user to organize photos and videos living on a WebDAV
+server by moving them, one at a time, into destination folders — then
+executing the moves as a batch.
 
 ## Language
+
+### The sortable thing
+
+**Asset**:
+One sortable item in the **Source Folder**: either a **Photo** or a
+**Video**. The unit of a **Decision**.
+_Avoid_: file, item, media, photo (when videos are in scope)
+
+**Photo**:
+An **Asset** that is a still image.
+
+**Video**:
+An **Asset** with a duration. It is sorted by the same **Decisions** as a
+**Photo**; nothing about a **Video** makes it second-class in a **Sortie**.
+
+**Metadata Panel**:
+The toggleable, on-demand display of an **Asset's** recorded facts —
+date taken, coordinates, and, for **Videos**, duration and resolution —
+shown alongside the sorting screen to inform a **Decision**.
+_Avoid_: EXIF (that is one implementation source among several)
+
+**Poster Frame**:
+The still image shown in place of a **Thumbnail** for a **Video**.
+**Videos** whose format yields no **Poster Frame** are still sortable,
+shown without a preview.
 
 ### The session
 
@@ -19,23 +44,23 @@ The folder on the WebDAV server whose contents are being sorted.
 _Avoid_: target folder, input folder
 
 **Destination Folder**:
-An existing folder on the WebDAV server that a photo is **Moved** into.
+An existing folder on the WebDAV server that an **Asset** is **Moved** into.
 Destinations are never created by the tool.
 _Avoid_: target folder, output folder, category
 
 **Skip**:
-The deliberate non-decision for a photo: it stays in the **Source Folder**
+The deliberate non-decision for an **Asset**: it stays in the **Source Folder**
 and will appear again in a future **Sortie**. Not a permanent rejection.
 _Avoid_: reject, ignore, later
 
 **Done**:
-The act of ending a **Sortie** early. Unseen photos keep **Skip** semantics:
-they stay in the **Source Folder** and return next sortie. A **Sortie** need
-not cover every photo to be valid.
+The act of ending a **Sortie** early. Unseen **Assets** keep **Skip**
+semantics: they stay in the **Source Folder** and return next sortie. A
+**Sortie** need not cover every **Asset** to be valid.
 
 **Review List**:
 The read-only inventory of **Decisions** shown before execution. A row's only
-action is to reopen that photo in the sorting screen; **Decisions** are
+action is to reopen that **Asset** in the sorting screen; **Decisions** are
 never edited in the list itself.
 _Avoid_: summary, confirmation page
 
@@ -56,12 +81,12 @@ choosing the **Source Folder**, and optionally resuming a stored
 _Avoid_: login, setup
 
 **Sort**:
-The phase where the user walks the photo queue and records a
-**Decision** for each photo.
+The phase where the user walks the **Asset** queue and records a
+**Decision** for each one.
 
 **Review**:
 The phase after **Sort** where the user inspects the **Review List**
-and may reopen photos to change their **Decisions**.
+and may reopen **Assets** to change their **Decisions**.
 
 **Execute**:
 The phase where the confirmed **Batch** of **Moves** runs, after user
@@ -74,17 +99,17 @@ The final phase: the batch report of **Moves** that succeeded,
 **Resume**:
 Reopening a stored **Sortie** at **Connect**: its **Decisions** are
 reconciled against the current contents of the **Source Folder**, and
-photos that no longer exist are dropped from the queue.
+**Assets** that no longer exist are dropped from the queue.
 _Avoid_: restore, continue
 
 ### Decisions and execution
 
 **Decision**:
-A user's answer for one photo: either a **Destination Folder** or a
+A user's answer for one **Asset**: either a **Destination Folder** or a
 **Skip**. Made in the sorting screen, reviewable in the list screen.
 
 **Move**:
-The only mutation the tool performs: relocating a photo from the
+The only mutation the tool performs: relocating an **Asset** from the
 **Source Folder** to its **Destination Folder** on the server. Never a
 copy.
 _Avoid_: transfer, sort (as a verb), file
@@ -96,7 +121,7 @@ The set of **Moves** executed together after the user confirms their
 ### Failure
 
 **Conflict**:
-A photo that can't be **Moved** because a file with the same name already
+An **Asset** that can't be **Moved** because a file with the same name already
 exists in its **Destination Folder**. Both files are left untouched.
 _Avoid_: collision, duplicate
 
