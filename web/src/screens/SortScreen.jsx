@@ -35,7 +35,7 @@
 //                Done). Unseen photos stay undecided = Skip semantics.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { prepareSortie } from "../lib/photos.js";
+import { prepareSortie } from "../lib/assets.js";
 import {
   allDecided,
   currentPhoto,
