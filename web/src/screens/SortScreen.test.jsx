@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { WebDAVClient } from "../lib/webdav.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
 import { createPosterFrameLoader } from "../lib/poster-frames.js";
+import { createMetadataLoader } from "../lib/metadata.js";
 import { getRecentFolders, recordRecentFolders } from "../lib/recent-folders.js";
 import SortScreen from "./SortScreen.jsx";
 
@@ -62,11 +63,12 @@ function davResponse(xml, status = 207) {
   return { ok: status < 300, status, text: async () => xml };
 }
 
-/** fetchImpl routing /dav, /thumb and /poster by URL. */
-function fixtureFetch({ folders = {}, thumbs = {}, posters = {}, thumbResponse } = {}) {
+/** fetchImpl routing /dav, /thumb, /poster and /meta by URL. */
+function fixtureFetch({ folders = {}, thumbs = {}, posters = {}, metas = {}, thumbResponse } = {}) {
   const davCalls = [];
   const thumbCalls = [];
   const posterCalls = [];
+  const metaCalls = [];
   const fetchImpl = vi.fn(async (url) => {
     if (url.startsWith("/thumb?")) {
       thumbCalls.push(url);
@@ -83,13 +85,21 @@ function fixtureFetch({ folders = {}, thumbs = {}, posters = {}, thumbResponse }
       if (!respond) return { ok: false, status: 415, blob: async () => new Blob() };
       return respond();
     }
+    if (url.startsWith("/meta?")) {
+      metaCalls.push(url);
+      const params = new URLSearchParams(url.slice("/meta?".length));
+      // A miss means the proxy found nothing: non-200, never an error.
+      const respond = metas[params.get("assetPath")];
+      if (!respond) return { ok: false, status: 502, json: async () => null };
+      return respond;
+    }
     davCalls.push(url);
     const path = decodeURIComponent(url.replace(/^\/dav/, "").replace(/\/+$/, "")) || "/";
     const xml = folders[path];
     if (xml === undefined) throw new Error(`no fixture for ${path}`);
     return davResponse(xml);
   });
-  return { fetchImpl, davCalls, thumbCalls, posterCalls };
+  return { fetchImpl, davCalls, thumbCalls, posterCalls, metaCalls };
 }
 
 const webpResponse = () => ({
@@ -130,11 +140,13 @@ function renderSort(overrides = {}, fixtureOptions = {}) {
     ...overrides,
   };
   if (fixtureOptions.fetchImpl && !overrides.thumbLoaderFactory) {
-    // Same fixture function routes /dav, /thumb and /poster.
+    // Same fixture function routes /dav, /thumb, /poster and /meta.
     props.thumbLoaderFactory = (options) =>
       createThumbnailLoader({ ...options, fetchImpl: fixtureOptions.fetchImpl });
     props.posterLoaderFactory = (options) =>
       createPosterFrameLoader({ ...options, fetchImpl: fixtureOptions.fetchImpl });
+    props.metadataLoaderFactory = (options) =>
+      createMetadataLoader({ ...options, fetchImpl: fixtureOptions.fetchImpl });
   }
   const rendered = render(<Harness {...props} />);
   return { ...props, ...rendered };
@@ -583,5 +595,117 @@ describe("SortScreen Video Assets", () => {
     expect(onDecide).toHaveBeenCalledWith("/Photos/clip.mp4", { type: "skip" });
     // The queue advances to the oldest Photo.
     expect(await screen.findByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
+  });
+});
+
+// --- Metadata Panel (issue #20) --------------------------------------------
+
+const metaResponse = (meta) => ({
+  ok: true,
+  status: 200,
+  json: async () => meta,
+});
+
+function metaFixtures({ metas } = {}) {
+  return fixtureFetch({
+    folders: { "/Photos": MIXED_XML, "/": ROOT_XML },
+    thumbs: { "/Photos/a.jpg": webpResponse },
+    posters: { "/Photos/clip.mp4": posterResponse },
+    metas,
+  });
+}
+
+describe("SortScreen Metadata Panel", () => {
+  it("is hidden by default and never fetches /meta until toggled open", async () => {
+    const { fetchImpl, metaCalls } = metaFixtures({
+      metas: { "/Photos/clip.mp4": metaResponse({ kind: "video", duration: 754 }) },
+    });
+    renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    expect(screen.queryByRole("region", { name: /metadata panel/i })).not.toBeInTheDocument();
+    expect(metaCalls).toHaveLength(0); // on demand: nothing loads unprompted
+  });
+
+  it("toggles open with the recorded facts and closed again", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl, metaCalls } = metaFixtures({
+      metas: {
+        "/Photos/clip.mp4": metaResponse({
+          kind: "video",
+          duration: 754,
+          width: 1920,
+          height: 1080,
+        }),
+      },
+    });
+    renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    await user.click(screen.getByRole("button", { name: /^metadata$/i }));
+
+    const panel = await screen.findByRole("region", { name: /metadata panel/i });
+    await waitFor(() => expect(panel).toHaveTextContent(/12:34/i));
+    expect(panel).toHaveTextContent(/1920 × 1080/i);
+    expect(metaCalls).toHaveLength(1);
+    expect(metaCalls[0]).toContain("assetPath=%2FPhotos%2Fclip.mp4");
+    expect(metaCalls[0]).toContain("etag=%22clip%22");
+
+    await user.click(screen.getByRole("button", { name: /^metadata$/i }));
+    expect(screen.queryByRole("region", { name: /metadata panel/i })).not.toBeInTheDocument();
+  });
+
+  it("follows the queue while open — the next Asset's facts load without retoggling", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl, metaCalls } = metaFixtures({
+      metas: {
+        "/Photos/clip.mp4": metaResponse({ kind: "video", duration: 754 }),
+        "/Photos/a.jpg": metaResponse({
+          kind: "photo",
+          dateTaken: "2026-01-01T10:00:00.000Z",
+          gps: { latitude: 48.505, longitude: 2.21 },
+        }),
+      },
+    });
+    renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    await user.click(screen.getByRole("button", { name: /^metadata$/i }));
+    await screen.findByRole("region", { name: /metadata panel/i });
+
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    const panel = await screen.findByRole("region", { name: /metadata panel/i });
+    await waitFor(() => expect(panel).toHaveTextContent(/recorded capture date/i));
+    expect(panel).toHaveTextContent(/48\.50500, 2\.21000/i);
+    expect(panel).not.toHaveTextContent(/12:34/); // the Video's facts are gone
+    expect(metaCalls).toHaveLength(2);
+  });
+
+  it("leaves the queue order alone — no indexing pass, sorting starts at once", async () => {
+    const { fetchImpl, davCalls, metaCalls } = metaFixtures({
+      metas: { "/Photos/clip.mp4": metaResponse({ kind: "video" }) },
+    });
+    renderSort({}, { fetchImpl });
+
+    // The only WebDAV call is the Source Folder listing; /meta is never
+    // prefetched for the whole queue.
+    await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    expect(davCalls).toEqual(["/dav/Photos"]);
+    expect(metaCalls).toHaveLength(0);
+    expect(screen.getByText(/1 of 3/)).toBeInTheDocument(); // clip.mp4 oldest first
+  });
+
+  it("degrades to the file date alone when /meta finds nothing", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = metaFixtures({ metas: {} }); // every /meta misses → 502
+    renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    await user.click(screen.getByRole("button", { name: /^metadata$/i }));
+
+    const panel = await screen.findByRole("region", { name: /metadata panel/i });
+    await waitFor(() => expect(panel).toHaveTextContent(/file date/i));
+    expect(panel).toHaveTextContent(/no recorded metadata/i);
+    expect(panel).not.toHaveTextContent(/duration/i);
   });
 });

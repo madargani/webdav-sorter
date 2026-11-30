@@ -12,6 +12,7 @@ export default defineConfig({
       "/thumb": "http://localhost:3001",
       "/poster": "http://localhost:3001",
       "/playback": "http://localhost:3001",
+      "/meta": "http://localhost:3001",
       "/config": "http://localhost:3001",
     },
   },

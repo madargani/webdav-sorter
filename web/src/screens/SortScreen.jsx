@@ -22,6 +22,10 @@
 //                connection's credentials.
 //   posterLoaderFactory  Optional createPosterFrameLoader stand-in for
 //                tests; receives the connection's credentials.
+//   metadataLoaderFactory Optional createMetadataLoader stand-in for
+//                tests (issue #20); receives the connection's
+//                credentials. The panel itself stays hidden until the
+//                user toggles it open.
 //   decisions    All Decisions so far, keyed by Asset path. Owned by the
 //                parent (App): the screen is controlled and stateless —
 //                every change goes through onDecide / onRevoke, which
@@ -49,8 +53,10 @@ import {
 } from "../lib/sortie-machine.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
 import { createPosterFrameLoader } from "../lib/poster-frames.js";
+import { createMetadataLoader } from "../lib/metadata.js";
 import { assetPlaybackUrl } from "../lib/playback.js";
 import DirectoryPicker from "../components/DirectoryPicker.jsx";
+import MetadataPanel from "../components/MetadataPanel.jsx";
 import RecentFolders from "./RecentFolders.jsx";
 
 // Horizontal pixels the card must travel to count as a swipe (issue #3's
@@ -70,10 +76,14 @@ export default function SortScreen({
   onDone,
   thumbLoaderFactory = createThumbnailLoader,
   posterLoaderFactory = createPosterFrameLoader,
+  metadataLoaderFactory = createMetadataLoader,
 }) {
   const [assets, setAssets] = useState(null); // oldest first, every Asset
   const [listError, setListError] = useState(false);
   const [picking, setPicking] = useState(false);
+  // The Metadata Panel is hidden until asked for (spec #20: the image
+  // stays the star). Purely display state — never blocks a Decision.
+  const [metaOpen, setMetaOpen] = useState(false);
   const doneCalled = useRef(false);
 
   useEffect(() => {
@@ -99,6 +109,10 @@ export default function SortScreen({
   const loadPosterFrame = useMemo(
     () => (connection ? posterLoaderFactory(connection) : null),
     [connection, posterLoaderFactory],
+  );
+  const loadMetadata = useMemo(
+    () => (connection ? metadataLoaderFactory(connection) : null),
+    [connection, metadataLoaderFactory],
   );
 
   const focusedAsset = focusPath && assets ? assets.find((a) => a.path === focusPath) : null;
@@ -192,6 +206,12 @@ export default function SortScreen({
             loadPosterFrame={loadPosterFrame}
             onSwipeLeft={() => onDecide(asset.path, { type: "skip" })}
           />
+          {/* Metadata Panel (issue #20): on demand only. While open it
+            * follows the queue; fields that fail to parse don't render,
+            * and nothing here can block a Decision. */}
+          {metaOpen && (
+            <MetadataPanel asset={asset} loadMetadata={loadMetadata} />
+          )}
           {/* Quick-choose (issue #15): one-click Destination Folder Decisions
             * without opening the picker. Destination-only — never rendered in
             * a Source Folder context; every choice refreshes the list
@@ -209,6 +229,12 @@ export default function SortScreen({
               className="text-accent"
             >
               Skip
+            </button>
+            <button
+              onClick={() => setMetaOpen((open) => !open)}
+              aria-pressed={metaOpen}
+            >
+              Metadata
             </button>
             <button onClick={() => setPicking(true)}>Choose destination folder…</button>
             <button
