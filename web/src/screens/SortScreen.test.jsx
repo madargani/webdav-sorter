@@ -712,6 +712,44 @@ describe("SortScreen Metadata Panel", () => {
     );
   });
 
+  it("serves the reopened Asset's facts when a row is reopened from the Review List (issue #20)", async () => {
+    const user = userEvent.setup();
+    // b.jpg already decided and reopened from the Review List: the screen
+    // opens positioned on it (focusPath) even though the queue's next
+    // undecided Asset would be a.jpg.
+    const { fetchImpl, metaCalls } = metaFixtures({
+      metas: {
+        "/Photos/a.jpg": metaResponse({
+          kind: "photo",
+          dateTaken: "2026-01-05T10:00:00.000Z",
+        }),
+        "/Photos/b.jpg": metaResponse({
+          kind: "photo",
+          dateTaken: "2026-01-02T10:00:00.000Z",
+          gps: { latitude: 48.505, longitude: 2.21 },
+        }),
+      },
+    });
+    renderSort(
+      {
+        initialDecisions: { "/Photos/b.jpg": { type: "skip", decidedAt: "…" } },
+        focusPath: "/Photos/b.jpg",
+      },
+      { fetchImpl },
+    );
+
+    // The reopened Asset is the one on screen, not the queue head.
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^metadata$/i }));
+
+    const panel = await screen.findByRole("region", { name: /metadata panel/i });
+    // b.jpg's facts (coordinates), never a.jpg's (which has none).
+    await waitFor(() => expect(panel).toHaveTextContent(/48\.50500, 2\.21000/i));
+    // The panel asked /meta for the reopened Asset — b.jpg, not a.jpg.
+    expect(metaCalls).toHaveLength(1);
+    expect(metaCalls[0]).toContain("assetPath=%2FPhotos%2Fb.jpg");
+  });
+
   it("degrades to the file date alone when /meta finds nothing", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = metaFixtures({ metas: {} }); // every /meta misses → 502
