@@ -63,7 +63,7 @@ export function clearSortie(baseUrl, sourcePath) {
 }
 
 /**
- * Record one Decision (a Move destination or a Skip) for a photo path,
+ * Record one Decision (a Move destination or a Skip) for an Asset path,
  * persisting it synchronously. Returns the updated Sortie.
  */
 export function recordDecision(sortie, path, decision) {
@@ -78,7 +78,7 @@ export function recordDecision(sortie, path, decision) {
 }
 
 /**
- * Remove one photo's Decision (Back on the Sort screen), persisting the
+ * Remove one Asset's Decision (Back on the Sort screen), persisting the
  * change synchronously like recordDecision. Returns the updated Sortie.
  */
 export function revokeDecision(sortie, path) {

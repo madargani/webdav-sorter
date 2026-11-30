@@ -9,6 +9,8 @@ export default defineConfig({
       // All WebDAV traffic goes through the backend proxy (ADR 0001).
       "/dav": "http://localhost:3001",
       "/thumb": "http://localhost:3001",
+      "/poster": "http://localhost:3001",
+      "/playback": "http://localhost:3001",
     },
   },
   // The WebDAV client parses multistatus XML with the browser's DOMParser,

@@ -81,7 +81,7 @@ export class WebDAVClient {
   }
 
   /**
-   * Move a photo. Resolves with the outcome instead of throwing so a Batch
+   * Move an Asset. Resolves with the outcome instead of throwing so a Batch
    * can continue past a Failure (Q8). `conflict` is true only for HTTP
    * 412 (Destination already exists); both files are untouched because
    * the request always sends `Overwrite: F` (Q7). Everything else —

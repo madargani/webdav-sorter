@@ -6,7 +6,7 @@
 //
 // Prop contract:
 //   client      WebDAV client (issue #1) — its move() is the Batch's Move.
-//   decisions   All confirmed Decisions, keyed by photo path; runBatch
+//   decisions   All confirmed Decisions, keyed by Asset path; runBatch
 //               queues only the move Decisions, in queue order.
 //   onFinished  (results) — the Batch report
 //               {results, succeeded, failed, conflicts}, for the Complete
@@ -59,7 +59,7 @@ export default function ExecuteScreen({
   return (
     <section className="mx-auto flex w-full max-w-md flex-col gap-4">
       <h2 className="text-lg text-fg-bright">Executing Batch</h2>
-      <p id="batch-progress-label" className="text-fg-muted">Moving photos…</p>
+      <p id="batch-progress-label" className="text-fg-muted">Moving assets…</p>
       <div className="flex flex-col gap-2 border border-border bg-bg-raised p-4">
         <p className="text-4xl text-fg-bright">{percent}%</p>
         <div
