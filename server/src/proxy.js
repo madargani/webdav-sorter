@@ -36,8 +36,17 @@ const THUMB_FORMATS = new Set([
 const VIDEO_FORMATS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"]);
 
 /**
- * Create the proxy server (not listening — index.js wires env and port).
+ * Create the proxy's request handler. Pinned deployments (ADR 0002) set
+ * `WEBDAV_BASE_URL`; the pinned value is read from the environment per
+ * process (the proxy stays stateless) and enforced server-side — requests
+ * targeting any other host via `x-webdav-base` or `?base=` are rejected.
+ * Unset, behavior is unchanged from ADR 0001.
  *
+ * Injectables (spec #19: Testing Decisions): the Poster Frame extractor
+ * and every outbound fetch, so edge tests run against a stub upstream
+ * with no real ffmpeg.
+ *
+ * @param {object} [env] Environment to read WEBDAV_BASE_URL from.
  * @param {object} [options]
  * @param {string} [options.thumbDir] Thumbnail/Poster Frame cache dir.
  * @param {number} [options.thumbMaxBytes] Cache size cap for eviction.
@@ -46,17 +55,38 @@ const VIDEO_FORMATS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"])
  *   [options.extractPoster] Poster Frame extraction seam. Default: real
  *   ffmpeg/ffprobe; tests inject a fake (no binaries in CI).
  * @param {typeof fetch} [options.fetchImpl] Outbound fetch, injectable.
- * @returns {import("node:http").Server}
+ * @returns {(req: import("node:http").IncomingMessage,
+ *   res: import("node:http").ServerResponse) => Promise<void>}
  */
-export function createProxy({
-  thumbDir = ".cache/thumbs",
-  thumbMaxBytes = 500 * 1024 * 1024,
-  staticDir = path.resolve(import.meta.dirname, "../../web/dist"),
-  extractPoster = createFfmpegPosterExtractor(),
-  fetchImpl = (...args) => fetch(...args),
-} = {}) {
+export function createProxyHandler(
+  env = process.env,
+  {
+    thumbDir = process.env.THUMB_DIR ?? ".cache/thumbs",
+    thumbMaxBytes = Number(process.env.THUMB_MAX_BYTES ?? 500 * 1024 * 1024),
+    staticDir = path.resolve(import.meta.dirname, "../../web/dist"),
+    extractPoster = createFfmpegPosterExtractor(),
+    fetchImpl = (...args) => fetch(...args),
+  } = {},
+) {
+  const pinnedBase = parsePinnedBase(env.WEBDAV_BASE_URL);
+
   mkdirSync(thumbDir, { recursive: true });
   const staticHandler = createStaticHandler(staticDir);
+
+  /** Pinned deployments forward to exactly one origin (ADR 0002). */
+  function baseMatchesPin(base) {
+    if (pinnedBase == null) return true; // unpinned: today's behavior
+    if (base == null) return false;
+    try {
+      return normalizeBase(base) === normalizeBase(pinnedBase);
+    } catch {
+      return false;
+    }
+  }
+
+  function pinRejectedMessage(base) {
+    return `this deployment is pinned to ${pinnedBase} (WEBDAV_BASE_URL); refusing request for ${base ?? "no base"}\n`;
+  }
 
   function send(res, status, body, type = "text/plain") {
     res.writeHead(status, {
@@ -92,7 +122,7 @@ export function createProxy({
     return h;
   }
 
-  return http.createServer(async (req, res) => {
+  return async (req, res) => {
     try {
       const url = new URL(req.url, "http://localhost");
 
@@ -101,8 +131,16 @@ export function createProxy({
       // ADR 0001), so every request arrives same-origin and preflight
       // never happens.
 
+      // --- Pin state for the frontend (single source of truth, #21) ---
+      if (url.pathname === "/config" && req.method === "GET") {
+        return send(res, 200, JSON.stringify({ webdavBaseUrl: pinnedBase }), "application/json");
+      }
+
       // --- WebDAV pass-through: everything under /dav/* ---
       if (url.pathname.startsWith("/dav/")) {
+        if (!baseMatchesPin(req.headers["x-webdav-base"])) {
+          return send(res, 403, pinRejectedMessage(req.headers["x-webdav-base"]));
+        }
         const chunks = [];
         for await (const c of req) chunks.push(c);
         const body = chunks.length ? Buffer.concat(chunks) : undefined;
@@ -134,6 +172,7 @@ export function createProxy({
         const photoPath = url.searchParams.get("photoPath");
         const etag = url.searchParams.get("etag");
         if (!base || !photoPath) return send(res, 400, "base and photoPath required\n");
+        if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
         const ext = path.extname(photoPath).toLowerCase();
         if (!THUMB_FORMATS.has(ext)) return send(res, 415, "no thumbnail for this format\n");
@@ -176,6 +215,7 @@ export function createProxy({
         const assetPath = url.searchParams.get("assetPath");
         const etag = url.searchParams.get("etag");
         if (!base || !assetPath) return send(res, 400, "base and assetPath required\n");
+        if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
         const ext = path.extname(assetPath).toLowerCase();
         if (!VIDEO_FORMATS.has(ext)) return send(res, 415, "no poster frame for this format\n");
@@ -236,6 +276,7 @@ export function createProxy({
         const assetPath = url.searchParams.get("assetPath");
         const auth = url.searchParams.get("auth") ?? "";
         if (!base || !assetPath) return send(res, 400, "base and assetPath required\n");
+        if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
         const origin = resolveAgainstBase(base, assetPath);
         const headers = { authorization: auth, "user-agent": "webdav-sorter" };
@@ -262,6 +303,39 @@ export function createProxy({
       if (status === 500) console.error(err);
       return send(res, status, `${err.message ?? "internal error"}\n`);
     }
+  };
+}
+
+/** Normalize a base for comparison: `http://h/x` ≡ `http://h/x/`. */
+function normalizeBase(base) {
+  const href = new URL(base).href;
+  return href.endsWith("/") ? href.slice(0, -1) : href;
+}
+
+/** The pinned base, or null when WEBDAV_BASE_URL is unset/empty. */
+function parsePinnedBase(value) {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  try {
+    new URL(trimmed);
+  } catch {
+    throw new Error(`WEBDAV_BASE_URL is not a valid URL: ${trimmed}`);
+  }
+  return trimmed;
+}
+
+/**
+ * Create the proxy server (not listening — index.js wires env and port).
+ * @param {object} [options] Passed through to createProxyHandler.
+ * @returns {import("node:http").Server}
+ */
+export function createProxy(options = {}) {
+  const handler = createProxyHandler(options.env ?? process.env, options);
+  return http.createServer((req, res) => {
+    handler(req, res).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) res.writeHead(500).end(`${err.message ?? "internal error"}\n`);
+    });
   });
 }
 
