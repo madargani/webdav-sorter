@@ -126,3 +126,13 @@ test("pinned: a /thumb request whose base differs from the pin is rejected", asy
     assert.match(await res.text(), /pinned/i);
   });
 });
+
+test("pinned: a /meta request whose base differs from the pin is rejected", async () => {
+  await withProxy({ WEBDAV_BASE_URL: PIN }, async (base) => {
+    const res = await fetch(
+      base + `/meta?base=${encodeURIComponent(OTHER)}&assetPath=/a.jpg`,
+    );
+    assert.equal(res.status, 403);
+    assert.match(await res.text(), /pinned/i);
+  });
+});

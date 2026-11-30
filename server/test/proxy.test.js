@@ -213,6 +213,198 @@ test("/poster answers 502 when the origin refuses the clip", async () => {
   );
 });
 
+// --- /meta: recorded facts about an Asset (issue #20) ---------------------
+
+/** A fake photo parser: counts calls, returns a fixed metadata object
+ * (or null). `.calls` is a getter — destructuring would snapshot 0. */
+function fakePhotoParser({ fail = false, meta = null } = {}) {
+  let calls = 0;
+  const parse = async () => {
+    calls += 1;
+    if (fail) return null;
+    return meta ?? {
+      dateTaken: "2026-01-01T10:00:00.000Z",
+      gps: { latitude: 48.8584, longitude: 2.2945 },
+    };
+  };
+  return { parse, get calls() { return calls; } };
+}
+
+/** A fake video parser with the same shape. */
+function fakeVideoParser({ fail = false, meta = null } = {}) {
+  let calls = 0;
+  const parse = async () => {
+    calls += 1;
+    if (fail) return null;
+    return meta ?? { duration: 12.5, width: 1920, height: 1080 };
+  };
+  return { parse, get calls() { return calls; } };
+}
+
+test("/meta answers 415 for a non-Asset extension and 400 without params", async () => {
+  await withUpstream(async (upstreamBase) => {
+    await withProxy(
+      { parsePhotoMeta: fakePhotoParser().parse, parseVideoMeta: fakeVideoParser().parse },
+      async (proxyBase) => {
+        const q = `base=${encodeURIComponent(upstreamBase + "/")}`;
+        assert.equal(
+          (await fetch(`${proxyBase}/meta?${q}&assetPath=${encodeURIComponent("/files/notes.txt")}`)).status,
+          415,
+        );
+        assert.equal((await fetch(`${proxyBase}/meta?${q}`)).status, 400);
+      },
+    );
+  });
+});
+
+test("/meta parses a Photo (RAW included) and serves the recorded facts as JSON", async () => {
+  await withUpstream(async (upstreamBase, upstream) => {
+    let sawAuth;
+    upstream.on("request", (req) => {
+      if (req.url.startsWith("/files/")) sawAuth = req.headers.authorization;
+    });
+    const photoParser = fakePhotoParser();
+    await withProxy(
+      { parsePhotoMeta: photoParser.parse, parseVideoMeta: fakeVideoParser().parse },
+      async (proxyBase) => {
+        const res = await fetch(
+          `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+            `&assetPath=${encodeURIComponent("/files/shot.cr2")}&etag=%22v1%22`,
+          { headers: { authorization: "Basic dXNlcjpwYXNz" } },
+        );
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get("content-type"), "application/json");
+        assert.deepEqual(await res.json(), {
+          kind: "photo",
+          dateTaken: "2026-01-01T10:00:00.000Z",
+          gps: { latitude: 48.8584, longitude: 2.2945 },
+        });
+        assert.equal(photoParser.calls, 1);
+        assert.equal(sawAuth, "Basic dXNlcjpwYXNz"); // credentials reach the origin
+      },
+    );
+  });
+});
+
+test("/meta probes a Video for duration and resolution", async () => {
+  await withUpstream(async (upstreamBase) => {
+    const videoParser = fakeVideoParser();
+    await withProxy(
+      { parsePhotoMeta: fakePhotoParser().parse, parseVideoMeta: videoParser.parse },
+      async (proxyBase) => {
+        const res = await fetch(
+          `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+            `&assetPath=${encodeURIComponent("/files/clip.mp4")}&etag=%22v1%22`,
+        );
+        assert.equal(res.status, 200);
+        assert.deepEqual(await res.json(), {
+          kind: "video",
+          duration: 12.5,
+          width: 1920,
+          height: 1080,
+        });
+        assert.equal(videoParser.calls, 1);
+      },
+    );
+  });
+});
+
+test("/meta serves a re-run Sortie from the etag-keyed cache without re-downloading or re-parsing", async () => {
+  await withUpstream(async (upstreamBase, upstream) => {
+    let downloads = 0;
+    upstream.on("request", (req) => {
+      if (req.url.startsWith("/files/")) downloads += 1;
+    });
+    const photoParser = fakePhotoParser();
+    await withProxy(
+      { parsePhotoMeta: photoParser.parse, parseVideoMeta: fakeVideoParser().parse },
+      async (proxyBase) => {
+        const url =
+          `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+          `&assetPath=${encodeURIComponent("/files/a.jpg")}&etag=%22v1%22`;
+        const first = await fetch(url);
+        const second = await fetch(url);
+        assert.equal(first.status, 200);
+        assert.equal(second.status, 200);
+        assert.deepEqual(await second.json(), await first.json());
+        assert.equal(photoParser.calls, 1); // one parse ever
+        assert.equal(downloads, 1); // one download ever
+      },
+    );
+  });
+});
+
+test("/meta re-fetches when the etag changes", async () => {
+  await withUpstream(async (upstreamBase) => {
+    const photoParser = fakePhotoParser();
+    await withProxy(
+      { parsePhotoMeta: photoParser.parse, parseVideoMeta: fakeVideoParser().parse },
+      async (proxyBase) => {
+        const make = (etag) =>
+          `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+          `&assetPath=${encodeURIComponent("/files/a.jpg")}&etag=${encodeURIComponent(etag)}`;
+        await fetch(make('"v1"'));
+        await fetch(make('"v2"'));
+        assert.equal(photoParser.calls, 2); // the file changed: parse again
+      },
+    );
+  });
+});
+
+test("/meta degrades to a non-200 when parsing yields nothing, never a 500", async () => {
+  await withUpstream(async (upstreamBase) => {
+    await withProxy(
+      { parsePhotoMeta: fakePhotoParser({ fail: true }).parse, parseVideoMeta: fakeVideoParser().parse },
+      async (proxyBase) => {
+        const res = await fetch(
+          `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+            `&assetPath=${encodeURIComponent("/files/opaque.dng")}`,
+        );
+        assert.equal(res.status, 502); // the client maps this to "no metadata"
+      },
+    );
+  });
+});
+
+test("/meta answers 502 when the origin refuses the Asset", async () => {
+  await withUpstream(
+    async (upstreamBase) => {
+      const photoParser = fakePhotoParser();
+      await withProxy(
+        { parsePhotoMeta: photoParser.parse, parseVideoMeta: fakeVideoParser().parse },
+        async (proxyBase) => {
+          const res = await fetch(
+            `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+              `&assetPath=${encodeURIComponent("/files/private.jpg")}`,
+          );
+          assert.equal(res.status, 502);
+          assert.equal(photoParser.calls, 0);
+        },
+      );
+    },
+    { refuse: (url) => url.startsWith("/files/private.jpg") },
+  );
+});
+
+test("/meta answers 200 with absent fields when the parser finds nothing useful", async () => {
+  await withUpstream(async (upstreamBase) => {
+    await withProxy(
+      {
+        parsePhotoMeta: fakePhotoParser({ meta: {} }).parse,
+        parseVideoMeta: fakeVideoParser().parse,
+      },
+      async (proxyBase) => {
+        const res = await fetch(
+          `${proxyBase}/meta?base=${encodeURIComponent(upstreamBase + "/")}` +
+            `&assetPath=${encodeURIComponent("/files/a.jpg")}`,
+        );
+        assert.equal(res.status, 200);
+        assert.deepEqual(await res.json(), { kind: "photo" });
+      },
+    );
+  });
+});
+
 // --- /playback: native <video> streaming with Range (issue #19) ----------
 
 test("/playback streams the clip with query credentials and Range passthrough", async () => {

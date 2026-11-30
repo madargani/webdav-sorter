@@ -24,6 +24,7 @@ import sharp from "sharp";
 import { evictThumbCache } from "./thumb-cache.js";
 import { createStaticHandler } from "./static.js";
 import { createFfmpegPosterExtractor } from "./poster-extractor.js";
+import { createSharpPhotoMetaParser, createFfprobeVideoMetaParser } from "./meta-parsers.js";
 
 const THUMB_SIZE = 512;
 // Photo formats handled by sharp (Q18). RAW files are sortable but render
@@ -34,6 +35,16 @@ const THUMB_FORMATS = new Set([
 // Video formats that take part in a Sortie (issue #19) and can yield a
 // Poster Frame. Formats ffmpeg cannot decode degrade to no-preview.
 const VIDEO_FORMATS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"]);
+// RAW containers whose recorded facts the /meta route reads best-effort
+// (issue #20): sharp where it can, a direct TIFF/EXIF parse where not.
+const RAW_FORMATS = new Set([
+  ".cr2", ".cr3", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2", ".pef",
+  ".srw", ".crw", ".mrw", ".3fr", ".erf", ".kdc", ".mef", ".mos", ".nrw",
+  ".rwl", ".srf", ".x3f",
+]);
+// Formats the /meta route serves at all (mirrors lib/assets.js's Asset
+// extensions): everything else is not a sortable Asset.
+const META_PHOTO_FORMATS = new Set([...THUMB_FORMATS, ...RAW_FORMATS]);
 
 /**
  * Create the proxy's request handler. Pinned deployments (ADR 0002) set
@@ -54,6 +65,12 @@ const VIDEO_FORMATS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"])
  * @param {(options: {filePath: string}) => Promise<Buffer|null>|null}
  *   [options.extractPoster] Poster Frame extraction seam. Default: real
  *   ffmpeg/ffprobe; tests inject a fake (no binaries in CI).
+ * @param {(options: {buffer: Buffer}) => Promise<object|null>}
+ *   [options.parsePhotoMeta] Photo metadata seam (issue #20). Default:
+ *   sharp best-effort incl. RAWs; tests inject a fake.
+ * @param {(options: {filePath: string}) => Promise<object|null>}
+ *   [options.parseVideoMeta] Video metadata seam (issue #20). Default:
+ *   ffprobe; tests inject a fake.
  * @param {typeof fetch} [options.fetchImpl] Outbound fetch, injectable.
  * @returns {(req: import("node:http").IncomingMessage,
  *   res: import("node:http").ServerResponse) => Promise<void>}
@@ -65,6 +82,8 @@ export function createProxyHandler(
     thumbMaxBytes = Number(process.env.THUMB_MAX_BYTES ?? 500 * 1024 * 1024),
     staticDir = path.resolve(import.meta.dirname, "../../web/dist"),
     extractPoster = createFfmpegPosterExtractor(),
+    parsePhotoMeta = createSharpPhotoMetaParser(),
+    parseVideoMeta = createFfprobeVideoMetaParser(),
     fetchImpl = (...args) => fetch(...args),
   } = {},
 ) {
@@ -264,6 +283,78 @@ export function createProxyHandler(
         );
         res.writeHead(200, { "content-type": "image/jpeg", "content-length": poster.length });
         return res.end(poster);
+      }
+
+      // --- Metadata (issue #20): the recorded facts about an Asset, on
+      // demand. Mirrors /thumb: the full file is downloaded once and
+      // parsed, the parsed result cached under the same etag-keyed,
+      // evicting disk-cache pattern. Parsers are injectable (spec:
+      // Testing Decisions); a parse that yields nothing is a non-200,
+      // and the panel degrades to absent fields either way. ---
+      if (url.pathname === "/meta" && req.method === "GET") {
+        const base = url.searchParams.get("base");
+        const assetPath = url.searchParams.get("assetPath");
+        const etag = url.searchParams.get("etag");
+        if (!base || !assetPath) return send(res, 400, "base and assetPath required\n");
+        if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
+
+        const ext = path.extname(assetPath).toLowerCase();
+        const isVideoAsset = VIDEO_FORMATS.has(ext);
+        if (!isVideoAsset && !META_PHOTO_FORMATS.has(ext)) {
+          return send(res, 415, "no metadata for this format\n");
+        }
+
+        const cachePath = path.join(
+          thumbDir,
+          createHash("sha1").update(`${base}|${assetPath}|${etag ?? "none"}`).digest("hex") + ".json",
+        );
+        if (existsSync(cachePath)) {
+          const cached = await readFile(cachePath);
+          return send(res, 200, cached, "application/json");
+        }
+
+        const origin = resolveAgainstBase(base, assetPath);
+        const upstream = await fetchImpl(origin, {
+          headers: { authorization: req.headers.authorization ?? "" },
+        });
+        if (!upstream.ok) return send(res, 502, `origin returned ${upstream.status}\n`);
+
+        let meta = null;
+        if (isVideoAsset) {
+          // ffprobe needs a seekable file, like the Poster Frame extractor.
+          const tempFile = path.join(thumbDir, `meta-${Date.now()}-${Math.random().toString(36).slice(2)}.input`);
+          try {
+            const { pipeline } = await import("node:stream/promises");
+            const { Readable } = await import("node:stream");
+            const { createWriteStream } = await import("node:fs");
+            await pipeline(Readable.fromWeb(upstream.body), createWriteStream(tempFile));
+          } catch (err) {
+            await unlinkQuiet(tempFile);
+            return send(res, 502, `could not fetch the clip: ${err.message ?? err}\n`);
+          }
+          try {
+            meta = await parseVideoMeta({ filePath: tempFile });
+          } catch (err) {
+            console.error("video metadata parsing failed:", err);
+          }
+          await unlinkQuiet(tempFile);
+        } else {
+          try {
+            meta = await parsePhotoMeta({ buffer: Buffer.from(await upstream.arrayBuffer()) });
+          } catch (err) {
+            console.error("photo metadata parsing failed:", err);
+          }
+        }
+        if (!meta || typeof meta !== "object") {
+          return send(res, 502, "no metadata for this file\n");
+        }
+
+        const json = JSON.stringify({ kind: isVideoAsset ? "video" : "photo", ...meta });
+        await writeFile(cachePath, json);
+        await evictThumbCache({ dir: thumbDir, maxBytes: thumbMaxBytes }).catch((err) =>
+          console.error("thumb cache eviction failed:", err),
+        );
+        return send(res, 200, json, "application/json");
       }
 
       // --- Video playback (issue #19): stream through the proxy with
