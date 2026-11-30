@@ -21,7 +21,10 @@ npm run dev:server   # proxy on :3001
 npm run dev:web      # vite on :5173, proxies /dav, /thumb, /config to :3001
 ```
 
-Both dev modes are runnable: with the host pinned and without.
+Both dev modes are runnable: with the host pinned and without — the smoke
+script exercises both against the dev WebDAV server (`./scripts/dev-webdav-smoke.sh`
+starts the proxy each way and checks `/config`, pin enforcement, and a
+real Thumbnail).
 
 ```sh
 # Pinned to the local dev WebDAV server (Connect shows no host input)
