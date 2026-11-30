@@ -77,10 +77,13 @@ grep -q 'IMG_0002.png' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0
 grep -q 'IMG_0003.webp' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0003.webp"
 grep -q 'IMG_0004.heic' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0004.heic"
 grep -q 'IMG_0005.dng' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0005.dng"
+grep -q 'VID_0001.mp4' <<<"${listing}" || fail "Depth:1 listing is missing VID_0001.mp4"
+grep -q 'VID_0002.mov' <<<"${listing}" || fail "Depth:1 listing is missing VID_0002.mov"
+grep -q 'VID_0003.webm' <<<"${listing}" || fail "Depth:1 listing is missing VID_0003.webm"
 grep -q 'notes.txt' <<<"${listing}" || fail "Depth:1 listing is missing notes.txt"
 grep -q 'keep/' <<<"${listing}" || fail "Depth:1 listing is missing the keep/ destination"
 grep -q 'trips/' <<<"${listing}" || fail "Depth:1 listing is missing the trips/ destination"
-pass "PROPFIND Depth:1 lists photos, non-photos and destination folders"
+pass "PROPFIND Depth:1 lists photos, videos, non-photos and destination folders"
 
 # ---------------------------------------------------------------------------
 # Prepare throwaway files: one source, one existing destination filename
@@ -134,4 +137,23 @@ seed_size="$(wc -c < devdata/photos/IMG_0001.jpg | tr -d ' ')"
   || fail "moved file size ${moved_size} does not match seed size ${seed_size}"
 pass "MOVE into free filename succeeds (${move_status}) with bytes intact"
 
-echo "PASS: dev WebDAV server supports PROPFIND, MOVE and Overwrite: F"
+# ---------------------------------------------------------------------------
+# Poster Frame extraction with the real ffmpeg (dev/Docker only — never
+# CI; spec #19 Testing Decisions). The extractor must sample a jpeg from
+# partway into a seeded clip without touching it.
+# ---------------------------------------------------------------------------
+command -v ffmpeg >/dev/null || fail "ffmpeg is not installed (dev environment requirement)"
+seed_bytes="$(wc -c < devdata/photos/VID_0001.mp4 | tr -d ' ')"
+poster_bytes="$(node --input-type=module -e '
+import { createFfmpegPosterExtractor } from "./server/src/poster-extractor.js";
+const frame = await createFfmpegPosterExtractor()({ filePath: "devdata/photos/VID_0001.mp4" });
+if (!frame) process.exit(1);
+process.stdout.write(String(frame.length));
+')"
+[[ -n "${poster_bytes}" && "${poster_bytes}" != "0" ]] \
+  || fail "real ffmpeg produced no Poster Frame for the seeded clip"
+[[ "$(wc -c < devdata/photos/VID_0001.mp4 | tr -d ' ')" == "${seed_bytes}" ]] \
+  || fail "Poster Frame extraction modified the clip"
+pass "real ffmpeg extracts a ${poster_bytes}-byte Poster Frame from the seed clip"
+
+echo "PASS: dev WebDAV server supports PROPFIND, MOVE, Overwrite: F, and Poster Frame extraction"
