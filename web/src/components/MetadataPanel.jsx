@@ -86,7 +86,8 @@ export default function MetadataPanel({ asset, loadMetadata }) {
 
 // The date the Asset was taken, labeled with its source (spec: date
 // policy) — the recorded capture date when the camera wrote one, the
-// file's modification time otherwise, labeled honestly.
+// Asset's file date (the listing's modification time) otherwise,
+// labeled honestly.
 function DateTaken({ asset, meta }) {
   const date = resolveDateTaken(meta, asset);
   if (!date) return null;
@@ -96,7 +97,7 @@ function DateTaken({ asset, meta }) {
       {date.source === "recorded" ? (
         <span className="text-fg-muted">(recorded capture date)</span>
       ) : (
-        <span className="text-warning">(file date — copying a file rewrites it)</span>
+        <span className="text-warning">(file date — copying an Asset rewrites it)</span>
       )}
     </p>
   );

@@ -695,6 +695,23 @@ describe("SortScreen Metadata Panel", () => {
     expect(screen.getByText(/1 of 3/)).toBeInTheDocument(); // clip.mp4 oldest first
   });
 
+  it("names dropped Decisions with the Asset vocabulary, singular and plural", async () => {
+    const { fetchImpl } = standardFixtures();
+
+    const singular = renderSort({ droppedCount: 1 }, { fetchImpl });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /1 saved Decision was dropped — that Asset is no longer in the Source Folder\./,
+    );
+    singular.unmount();
+
+    renderSort({ droppedCount: 3 }, { fetchImpl });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /3 saved Decisions were dropped — those Assets are no longer in the Source Folder\./,
+    );
+  });
+
   it("degrades to the file date alone when /meta finds nothing", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = metaFixtures({ metas: {} }); // every /meta misses → 502

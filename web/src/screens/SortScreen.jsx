@@ -190,7 +190,7 @@ export default function SortScreen({
       {droppedCount > 0 && (
         <p role="status" className="border border-warning bg-bg-raised p-3 text-warning">
           {droppedCount} saved {droppedCount === 1 ? "Decision was" : "Decisions were"}{" "}
-          dropped — {droppedCount === 1 ? "that file is" : "those files are"} no longer in
+          dropped — {droppedCount === 1 ? "that Asset is" : "those Assets are"} no longer in
           the Source Folder.
         </p>
       )}

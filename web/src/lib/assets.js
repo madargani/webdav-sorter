@@ -40,7 +40,7 @@ const RAW_EXTENSIONS = new Set([
   ".x3f",
 ]);
 
-/** Every file extension that makes a listing entry a Photo. */
+/** Every extension that makes a listing entry a Photo Asset. */
 export const PHOTO_EXTENSIONS = new Set([...THUMBNAIL_EXTENSIONS, ...RAW_EXTENSIONS]);
 
 /** Video formats that take part in a Sortie (issue #19). */

@@ -153,7 +153,7 @@ export default function ConnectScreen({
               <strong>
                 {resume.droppedCount} saved{" "}
                 {resume.droppedCount === 1 ? "Decision was" : "Decisions were"} dropped —
-                those {resume.droppedCount === 1 ? "file is" : "files are"} no longer in the
+                those {resume.droppedCount === 1 ? "Asset is" : "Assets are"} no longer in the
                 Source Folder.
               </strong>
             )}
