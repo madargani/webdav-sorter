@@ -39,7 +39,7 @@ export default function App({ clientFactory } = {}) {
   const [sourceFolder, setSourceFolder] = useState(null);
   const [sortie, setSortie] = useState(null); // persisted Sortie record
   const [droppedCount, setDroppedCount] = useState(0);
-  // Photo path reopened from the Review List; null = normal queue order.
+  // Asset path reopened from the Review List; null = normal queue order.
   const [focusPath, setFocusPath] = useState(null);
   // Batch report from the executed Batch (issue #6), for the Complete
   // screen (issue #7).
@@ -66,7 +66,7 @@ export default function App({ clientFactory } = {}) {
   }
 
   /** Record one Decision; it is persisted synchronously by recordDecision.
-   * Deciding a photo reopened from Review returns the queue to normal
+   * Deciding an Asset reopened from Review returns the queue to normal
    * order (the new Decision replaced the old one). */
   function handleDecide(path, decision) {
     setSortie((previous) => recordDecision(previous, path, decision));
@@ -78,7 +78,7 @@ export default function App({ clientFactory } = {}) {
     }
   }
 
-  /** Revoke one photo's Decision (Back on the Sort screen); persists immediately. */
+  /** Revoke one Asset's Decision (Back on the Sort screen); persists immediately. */
   function handleRevoke(path) {
     setSortie((previous) => revokeDecision(previous, path));
   }

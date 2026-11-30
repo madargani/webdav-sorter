@@ -16,6 +16,10 @@ services:
       - "${WEBDAV_SORTER_PORT:-3001}:3001"
     environment:
       THUMB_DIR: /data/thumbs
+      # Pin the WebDAV host (README → Deploy → Pinned WebDAV host, ADR 0002):
+      # the Connect screen drops the host input and the proxy rejects any
+      # request targeting a different host. Unset = today's behavior.
+      # WEBDAV_BASE_URL: https://dav.example.com/remote.php/dav
       # Thumb-cache cap (default 500 MiB):
       # THUMB_MAX_BYTES: 524288000
       # Private/internal CA for your WebDAV server (see README → Deploy):

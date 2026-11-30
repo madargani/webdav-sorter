@@ -15,6 +15,11 @@ RUN npm run build
 # Stage 2 — runtime: the proxy plus the built SPA it now serves.
 FROM node:22-slim
 WORKDIR /app
+# Video tooling (issue #19): the proxy extracts Poster Frames server-side
+# via ffmpeg/ffprobe; a standard deployment must need no extra steps.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=3001 \
     THUMB_DIR=/data/thumbs

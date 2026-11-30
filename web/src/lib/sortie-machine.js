@@ -1,41 +1,42 @@
 // Sortie machine (issue #3, terms: see ../GLOSSARY.md and the exploration
 // notes' "Sortie state shape" section). Pure derivation only — no I/O, no
-// persistence. The photo list arrives oldest-first (prepareSortie, issue
-// #1); Decisions arrive keyed by photo path. Nothing here mutates its
+// persistence. The Asset list arrives oldest-first (prepareSortie, issue
+// #1/#19); Decisions arrive keyed by Asset path. Nothing about a Video
+// makes it second-class here. Nothing in this module mutates its
 // arguments.
 
 /**
- * The photo on screen: the first in oldest-first order with no Decision.
- * Already-decided photos are never re-shown — except via Back.
- * @returns {Object|null} The photo entry, or null when every photo is
+ * The Asset on screen: the first in oldest-first order with no Decision.
+ * Already-decided Assets are never re-shown — except via Back.
+ * @returns {Object|null} The Asset entry, or null when every Asset is
  *   decided (or there are none).
  */
-export function currentPhoto(photos, decisions) {
-  return photos.find((photo) => !decisions[photo.path]) ?? null;
+export function currentAsset(assets, decisions) {
+  return assets.find((asset) => !decisions[asset.path]) ?? null;
 }
 
 /**
- * The photo Back would reopen: the decided photo closest before the
- * current one. All photos before the current one are decided, so this is
- * simply the previous photo in queue order. Null at the first photo —
+ * The Asset Back would reopen: the decided Asset closest before the
+ * current one. All Assets before the current one are decided, so this is
+ * simply the previous Asset in queue order. Null at the first Asset —
  * Back is disabled there (Q25).
  */
-export function previousDecidedPhoto(photos, decisions) {
-  const currentIndex = photos.findIndex((photo) => !decisions[photo.path]);
-  const limit = currentIndex === -1 ? photos.length : currentIndex;
+export function previousDecidedAsset(assets, decisions) {
+  const currentIndex = assets.findIndex((asset) => !decisions[asset.path]);
+  const limit = currentIndex === -1 ? assets.length : currentIndex;
   for (let i = limit - 1; i >= 0; i -= 1) {
-    if (decisions[photos[i].path]) return photos[i];
+    if (decisions[assets[i].path]) return assets[i];
   }
   return null;
 }
 
 /**
- * Decisions after Back: the previous photo's Decision is revoked — a
- * Skip included — so that photo becomes current again. Returns the input
+ * Decisions after Back: the previous Asset's Decision is revoked — a
+ * Skip included — so that Asset becomes current again. Returns the input
  * object unchanged when there is nothing to revoke.
  */
-export function revokePreviousDecision(photos, decisions) {
-  const previous = previousDecidedPhoto(photos, decisions);
+export function revokePreviousDecision(assets, decisions) {
+  const previous = previousDecidedAsset(assets, decisions);
   if (!previous) return decisions;
   const next = { ...decisions };
   delete next[previous.path];
@@ -43,10 +44,10 @@ export function revokePreviousDecision(photos, decisions) {
 }
 
 /**
- * True when every photo carries a Decision — an implicit Done (the user
- * need not press Done on the last photo). An empty Source Folder is not
+ * True when every Asset carries a Decision — an implicit Done (the user
+ * need not press Done on the last Asset). An empty Source Folder is not
  * auto-Done; the user ends it explicitly.
  */
-export function allDecided(photos, decisions) {
-  return photos.length > 0 && photos.every((photo) => decisions[photo.path]);
+export function allDecided(assets, decisions) {
+  return assets.length > 0 && assets.every((asset) => decisions[asset.path]);
 }

@@ -7,6 +7,7 @@ import { WebDAVClient } from "../lib/webdav.js";
 import ConnectScreen from "../screens/ConnectScreen.jsx";
 
 const SERVER = "http://dav.test/";
+const PIN = "http://pinned.test/remote.php/dav";
 
 // ---- fixture XML -----------------------------------------------------------
 
@@ -186,6 +187,61 @@ describe("ConnectScreen", () => {
       // screen's — this screen only reflects the choice in the selector.
 
       localStorage.removeItem(THEME_KEY);
+    });
+  });
+
+  describe("pinned host (ticket #21)", () => {
+    // The pin comes from the server's /config — one source of truth.
+    const pinnedLoader = async () => ({ webdavBaseUrl: PIN });
+
+    it("renders no host input when the server reports a pinned base", async () => {
+      const user = userEvent.setup();
+      render(<ConnectScreen configLoader={pinnedLoader} />);
+      // Pin state arrives asynchronously; once it does, the host input
+      // is gone but credentials and the folder picker remain.
+      await waitFor(() =>
+        expect(screen.queryByLabelText(/server url/i)).not.toBeInTheDocument(),
+      );
+      expect(screen.getByLabelText(/username/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /browse/i })).toBeInTheDocument();
+    });
+
+    it("unpinned keeps the host input (server reports no pin)", async () => {
+      render(<ConnectScreen configLoader={async () => ({ webdavBaseUrl: null })} />);
+      expect(screen.getByLabelText(/server url/i)).toBeInTheDocument();
+    });
+
+    it("connects with the pinned base — even over a remembered connection", async () => {
+      const user = userEvent.setup();
+      localStorage.setItem(
+        CONNECTION_KEY,
+        JSON.stringify({ baseUrl: "http://remembered.test/", username: "bob" }),
+      );
+      const onStart = vi.fn();
+      render(
+        <ConnectScreen
+          configLoader={pinnedLoader}
+          clientFactory={(opts) => clientWith(opts, makeFetch())}
+          onStart={onStart}
+        />,
+      );
+      await waitFor(() => expect(screen.queryByLabelText(/server url/i)).not.toBeInTheDocument());
+      await user.clear(screen.getByLabelText(/username/i));
+      await user.type(screen.getByLabelText(/username/i), "alice");
+      await user.type(screen.getByLabelText(/password/i), "secret");
+      await user.click(screen.getByRole("button", { name: /browse/i }));
+      await screen.findByRole("dialog", { name: /choose the source folder/i });
+      await user.click(screen.getByRole("button", { name: "Set Source Folder" }));
+      await user.click(screen.getByRole("button", { name: /start sorting/i }));
+
+      await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+      const payload = onStart.mock.calls[0][0];
+      expect(payload.serverUrl).toBe(PIN);
+      // The stored connection and Sortie keys are unchanged in shape; in
+      // pinned mode they simply always contain the pinned host.
+      const remembered = JSON.parse(localStorage.getItem(CONNECTION_KEY));
+      expect(remembered).toEqual({ baseUrl: PIN, username: "alice" });
     });
   });
 

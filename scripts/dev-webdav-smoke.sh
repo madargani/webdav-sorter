@@ -32,6 +32,7 @@ cleanup() {
     curl -sS -u "${USER}:${PASS}" -X DELETE \
       "${BASE}/photos/smoke-${RUN_ID}.jpg" >/dev/null 2>&1 || true
   fi
+  [[ -n "${PROXY_PID:-}" ]] && kill "${PROXY_PID}" 2>/dev/null || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -77,10 +78,13 @@ grep -q 'IMG_0002.png' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0
 grep -q 'IMG_0003.webp' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0003.webp"
 grep -q 'IMG_0004.heic' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0004.heic"
 grep -q 'IMG_0005.dng' <<<"${listing}" || fail "Depth:1 listing is missing IMG_0005.dng"
+grep -q 'VID_0001.mp4' <<<"${listing}" || fail "Depth:1 listing is missing VID_0001.mp4"
+grep -q 'VID_0002.mov' <<<"${listing}" || fail "Depth:1 listing is missing VID_0002.mov"
+grep -q 'VID_0003.webm' <<<"${listing}" || fail "Depth:1 listing is missing VID_0003.webm"
 grep -q 'notes.txt' <<<"${listing}" || fail "Depth:1 listing is missing notes.txt"
 grep -q 'keep/' <<<"${listing}" || fail "Depth:1 listing is missing the keep/ destination"
 grep -q 'trips/' <<<"${listing}" || fail "Depth:1 listing is missing the trips/ destination"
-pass "PROPFIND Depth:1 lists photos, non-photos and destination folders"
+pass "PROPFIND Depth:1 lists photos, videos, non-photos and destination folders"
 
 # ---------------------------------------------------------------------------
 # Prepare throwaway files: one source, one existing destination filename
@@ -134,4 +138,88 @@ seed_size="$(wc -c < devdata/photos/IMG_0001.jpg | tr -d ' ')"
   || fail "moved file size ${moved_size} does not match seed size ${seed_size}"
 pass "MOVE into free filename succeeds (${move_status}) with bytes intact"
 
-echo "PASS: dev WebDAV server supports PROPFIND, MOVE and Overwrite: F"
+# ---------------------------------------------------------------------------
+# The dev proxy runs both pinned and unpinned (issue #21): exercise both
+# modes against the real dev WebDAV instead of footnoting them in the
+# README. Pinned: /config reports the pin, a mismatched base is refused
+# (403) before any origin contact, and a matching base still works.
+# Unpinned: /config reports no pin.
+# ---------------------------------------------------------------------------
+PROXY_PORT="${PROXY_PORT:-3131}"
+PROXY_PID=""
+
+wait_proxy_ready() {
+  for _ in $(seq 1 20); do
+    if curl -sS -o /dev/null "http://127.0.0.1:${PROXY_PORT}/config" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+start_proxy() { # $1 = extra env (e.g. WEBDAV_BASE_URL=…)
+  # shellcheck disable=SC2086
+  env $1 PORT="${PROXY_PORT}" THUMB_DIR="$(mktemp -d)" \
+    node server/src/index.js >/dev/null 2>&1 &
+  PROXY_PID=$!
+  wait_proxy_ready || fail "proxy did not become ready on :${PROXY_PORT}"
+}
+
+stop_proxy() {
+  [[ -n "${PROXY_PID}" ]] && kill "${PROXY_PID}" 2>/dev/null || true
+  wait "${PROXY_PID}" 2>/dev/null || true
+  PROXY_PID=""
+}
+
+# Pinned mode.
+start_proxy "WEBDAV_BASE_URL=${BASE}/"
+config="$(curl -sS "http://127.0.0.1:${PROXY_PORT}/config")"
+grep -q "webdavBaseUrl\":\"${BASE}/\"" <<<"${config}" \
+  || fail "pinned /config should report ${BASE}/, got: ${config}"
+
+pinned_reject="$(curl -sS -o /dev/null -w '%{http_code}' -u "${USER}:${PASS}" \
+  --get --data-urlencode "base=http://evil.example.com/" \
+  --data-urlencode "photoPath=/photos/IMG_0001.jpg" \
+  "http://127.0.0.1:${PROXY_PORT}/thumb")"
+[[ "${pinned_reject}" == "403" ]] \
+  || fail "pinned proxy should 403 a mismatched base, got ${pinned_reject}"
+
+pinned_thumb="$(curl -sS -o /dev/null -w '%{http_code}' -u "${USER}:${PASS}" \
+  --get --data-urlencode "base=${BASE}/" \
+  --data-urlencode "photoPath=/photos/IMG_0001.jpg" \
+  --data-urlencode 'etag="smoke"' \
+  "http://127.0.0.1:${PROXY_PORT}/thumb")"
+[[ "${pinned_thumb}" == "200" ]] \
+  || fail "pinned proxy should serve a Thumbnail for the pinned base, got ${pinned_thumb}"
+pass "pinned dev proxy: /config names the pin, mismatched base 403, matching base 200"
+stop_proxy
+
+# Unpinned mode.
+start_proxy ""
+config="$(curl -sS "http://127.0.0.1:${PROXY_PORT}/config")"
+grep -q '"webdavBaseUrl":null' <<<"${config}" \
+  || fail "unpinned /config should report no pin, got: ${config}"
+pass "unpinned dev proxy: /config reports no pin"
+stop_proxy
+
+# ---------------------------------------------------------------------------
+# Poster Frame extraction with the real ffmpeg (dev/Docker only — never
+# CI; spec #19 Testing Decisions). The extractor must sample a jpeg from
+# partway into a seeded clip without touching it.
+# ---------------------------------------------------------------------------
+command -v ffmpeg >/dev/null || fail "ffmpeg is not installed (dev environment requirement)"
+seed_bytes="$(wc -c < devdata/photos/VID_0001.mp4 | tr -d ' ')"
+poster_bytes="$(node --input-type=module -e '
+import { createFfmpegPosterExtractor } from "./server/src/poster-extractor.js";
+const frame = await createFfmpegPosterExtractor()({ filePath: "devdata/photos/VID_0001.mp4" });
+if (!frame) process.exit(1);
+process.stdout.write(String(frame.length));
+')"
+[[ -n "${poster_bytes}" && "${poster_bytes}" != "0" ]] \
+  || fail "real ffmpeg produced no Poster Frame for the seeded clip"
+[[ "$(wc -c < devdata/photos/VID_0001.mp4 | tr -d ' ')" == "${seed_bytes}" ]] \
+  || fail "Poster Frame extraction modified the clip"
+pass "real ffmpeg extracts a ${poster_bytes}-byte Poster Frame from the seed clip"
+
+echo "PASS: dev WebDAV server supports PROPFIND, MOVE, Overwrite: F, and Poster Frame extraction"

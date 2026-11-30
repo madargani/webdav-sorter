@@ -18,7 +18,17 @@ passed through per request and never stored.
 ```sh
 npm install
 npm run dev:server   # proxy on :3001
-npm run dev:web      # vite on :5173, proxies /dav and /thumb to :3001
+npm run dev:web      # vite on :5173, proxies /dav, /thumb, /config to :3001
+```
+
+Both dev modes are runnable: with the host pinned and without — the smoke
+script exercises both against the dev WebDAV server (`./scripts/dev-webdav-smoke.sh`
+starts the proxy each way and checks `/config`, pin enforcement, and a
+real Thumbnail).
+
+```sh
+# Pinned to the local dev WebDAV server (Connect shows no host input)
+WEBDAV_BASE_URL=http://localhost:8080 npm run dev:server
 ```
 
 ### TLS / custom CA certificates
@@ -107,6 +117,7 @@ docker compose -f compose.deploy.yml up -d   # http://localhost:3001
 | Setting | Default | Notes |
 | --- | --- | --- |
 | `WEBDAV_SORTER_PORT` | `3001` | host port for the app |
+| `WEBDAV_BASE_URL` | — | pin the WebDAV host (see below) |
 | `THUMB_DIR` | `/data/thumbs` | named volume `webdav-sorter-thumbs`; pure cache, safe to drop |
 | `THUMB_MAX_BYTES` | `500 MiB` | cache cap |
 | `NODE_EXTRA_CA_CERTS` | — | path to a private CA, e.g. `/certs/ca.pem` (see below) |
@@ -119,6 +130,26 @@ carries a `build:` line, so it works locally without a pull.
 **Heads-up — no auth**: the app has no login of its own. Anyone who can
 reach the port can use it against their own WebDAV server. Run it on a
 trusted network or behind your own reverse proxy / Tailscale.
+
+### Pinned WebDAV host
+
+Set `WEBDAV_BASE_URL` to the full WebDAV origin (scheme + host, and any
+path prefix the server requires) and the deployment points at exactly
+that server: the Connect screen shows no host input — users enter
+credentials and pick the Source Folder — and the proxy **enforces** the
+pin, rejecting any request that targets a different host (403 naming the
+pin). Unset the variable and nothing changes: the host input is back and
+existing stored connections keep working. ADR:
+`docs/adr/0002-pinned-webdav-host.md`.
+
+```sh
+docker run -p 3001:3001 \
+  -e WEBDAV_BASE_URL=https://dav.example.com/remote.php/dav \
+  ghcr.io/madargani/webdav-sorter
+```
+
+The pin covers the host only — credentials are still entered by each
+user and stay memory-only.
 
 ### Private CA in the container
 

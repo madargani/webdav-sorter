@@ -12,11 +12,13 @@ import ReviewScreen from "./ReviewScreen.jsx";
 
 const CONNECTION = { serverUrl: "https://dav.example.com/", username: "alice", password: "secret" };
 
-// One move, one skip, one move into a nested Destination Folder.
+// One move, one skip, one move into a nested Destination Folder — and a
+// Video Asset (issue #19): the Review List treats it like any Photo.
 const DECISIONS = {
   "/Photos/a.jpg": { type: "move", destination: { path: "/Archive", name: "Archive" }, decidedAt: "…" },
   "/Photos/b.jpg": { type: "skip", decidedAt: "…" },
   "/Photos/c.cr2": { type: "move", destination: { path: "/Archive/Family", name: "Family" }, decidedAt: "…" },
+  "/Photos/clip.mp4": { type: "skip", decidedAt: "…" },
 };
 
 beforeEach(() => {
@@ -27,12 +29,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderReview({ decisions = DECISIONS, thumbs = {}, ...overrides } = {}) {
+function renderReview({ decisions = DECISIONS, thumbs = {}, posters = {}, ...overrides } = {}) {
   const props = {
     decisions,
     connection: CONNECTION,
-    // Loader seam: resolves with an object URL per path, null = no preview.
+    // Loader seams: resolve with an object URL per path, null = no preview.
     thumbLoaderFactory: () => async (photo) => thumbs[photo.path] ?? null,
+    posterLoaderFactory: () => async (asset) => posters[asset.path] ?? null,
     onReopen: vi.fn(),
     onConfirm: vi.fn(),
     ...overrides,
@@ -42,11 +45,14 @@ function renderReview({ decisions = DECISIONS, thumbs = {}, ...overrides } = {})
 }
 
 describe("Review List rendering", () => {
-  it("lists every Decision: thumbnail, filename, and the chosen Destination Folder or Skip", async () => {
-    renderReview({ thumbs: { "/Photos/a.jpg": "blob:a", "/Photos/b.jpg": "blob:b" } });
+  it("lists every Decision: preview, filename, and the chosen Destination Folder or Skip", async () => {
+    renderReview({
+      thumbs: { "/Photos/a.jpg": "blob:a", "/Photos/b.jpg": "blob:b" },
+      posters: { "/Photos/clip.mp4": "blob:clip" },
+    });
 
     const rows = screen.getAllByRole("listitem");
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
 
     const rowA = within(screen.getByText("a.jpg").closest("li"));
     expect(await rowA.findByRole("img", { name: "a.jpg" })).toHaveAttribute("src", "blob:a");
@@ -60,15 +66,27 @@ describe("Review List rendering", () => {
     expect(rowC.getByText(/family/i)).toBeInTheDocument();
   });
 
-  it("shows a no-preview card for rows whose photo yields no Thumbnail", async () => {
-    renderReview({ thumbs: { "/Photos/a.jpg": "blob:a" } }); // b and c miss
+  it("shows a Video row with its Poster Frame, like any Photo (issue #19)", async () => {
+    renderReview({ posters: { "/Photos/clip.mp4": "blob:clip" } });
+
+    const rowClip = within(screen.getByText("clip.mp4").closest("li"));
+    const img = await rowClip.findByRole("img", { name: "clip.mp4" });
+    expect(img).toHaveAttribute("src", "blob:clip");
+    expect(rowClip.getByText("Skip")).toBeInTheDocument();
+  });
+
+  it("shows a no-preview card for rows whose Asset yields no preview", async () => {
+    renderReview({ thumbs: { "/Photos/a.jpg": "blob:a" } }); // others miss
 
     const rowB = screen.getByText("b.jpg").closest("li");
     expect(await within(rowB).findByText(/no preview available/i)).toBeInTheDocument();
     expect(within(screen.getByText("c.cr2").closest("li")).getByText(/no preview available/i)).toBeInTheDocument();
+    expect(
+      await within(screen.getByText("clip.mp4").closest("li")).findByText(/no preview available/i),
+    ).toBeInTheDocument();
   });
 
-  it("releases the row thumbnail's object URL when the list unmounts", async () => {
+  it("releases the row preview's object URL when the list unmounts", async () => {
     renderReview({ thumbs: { "/Photos/a.jpg": "blob:a" } });
     await screen.findByRole("img", { name: "a.jpg" });
 
@@ -79,14 +97,14 @@ describe("Review List rendering", () => {
 });
 
 describe("Review List is read-only", () => {
-  it("a row's only action is reopening that photo in the sorting screen", async () => {
+  it("a row's only action is reopening that Asset in the sorting screen", async () => {
     const user = userEvent.setup();
     const { onReopen } = renderReview();
 
     // No editing controls: the only buttons are one Reopen per row + Confirm.
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(4);
-    expect(screen.getAllByRole("button", { name: /reopen /i })).toHaveLength(3);
+    expect(buttons).toHaveLength(5);
+    expect(screen.getAllByRole("button", { name: /reopen /i })).toHaveLength(4);
 
     await user.click(screen.getByRole("button", { name: "Reopen b.jpg" }));
 

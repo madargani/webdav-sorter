@@ -28,7 +28,7 @@ function folderPath(path) {
 /**
  * Execute a Batch of Moves.
  *
- * @param {Object} decisions Decisions keyed by photo path; only
+ * @param {Object} decisions Decisions keyed by Asset path; only
  *   `type === "move"` entries become Moves, in queue (insertion) order.
  * @param {(fromPath: string, toPath: string, client: unknown) =>
  *   Promise<{ok: boolean, conflict: boolean, status: number, error?: Error}>} [moveFn]

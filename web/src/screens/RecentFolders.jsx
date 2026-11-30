@@ -3,7 +3,7 @@
 // The Destination Folders most recently chosen as a destination
 // (lib/recent-folders.js), offered on the Sort screen as one-click
 // Destination Folder choices: clicking one hands the Destination Folder
-// to the caller, which records the photo's Decision without opening the
+// to the caller, which records the Asset's Decision without opening the
 // DirectoryPicker. With no Recent Folders yet, a muted notice stands in
 // for the list.
 //

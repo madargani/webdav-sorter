@@ -6,8 +6,9 @@
 // re-listing the folder, any stored Decisions whose files are gone are
 // dropped and the dropped count is shown explicitly, never silently.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { WebDAVClient } from "../lib/webdav.js";
+import { loadServerConfig } from "../lib/server-config.js";
 import DirectoryPicker from "../components/DirectoryPicker.jsx";
 import { CONNECTION_KEY, createSortie, loadSortie, reconcileDecisions, saveSortie } from "../lib/sortie-store.js";
 import { readJson, writeJson } from "../lib/storage.js";
@@ -24,10 +25,20 @@ const DEFAULT_CLIENT_FACTORY = (options) => new WebDAVClient(options);
  * }) => void} props.onStart Called when the user starts the Sortie.
  * @param {(options: {serverUrl: string, username: string, password: string})
  *   => WebDAVClient} [props.clientFactory] Injectable for tests.
+ * @param {() => Promise<{webdavBaseUrl: string|null}>} [props.configLoader]
+ *   Loads pin state from the server (default: GET /config). Injectable
+ *   for tests. Pinned deployments hide the host input and always connect
+ *   to the pinned base (issue #21, ADR 0002) — the server is the single
+ *   source of truth for the pin.
  */
-export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_FACTORY }) {
+export default function ConnectScreen({
+  onStart,
+  clientFactory = DEFAULT_CLIENT_FACTORY,
+  configLoader = loadServerConfig,
+}) {
   const remembered = readJson(CONNECTION_KEY);
   const [serverUrl, setServerUrl] = useState(remembered?.baseUrl ?? "");
+  const [pinnedBaseUrl, setPinnedBaseUrl] = useState(null);
   const [username, setUsername] = useState(remembered?.username ?? "");
   const [password, setPassword] = useState("");
   const [sourceFolder, setSourceFolder] = useState(null);
@@ -40,6 +51,22 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
   // it goes straight through setTheme, which applies and persists it.
   // Applying the stored theme at boot is main.jsx's job — one owner.
   const [theme, setThemeState] = useState(getStoredTheme);
+
+  // Learn pin state from the server (issue #21): when the deployment
+  // pins WEBDAV_BASE_URL the user never types a host — the pinned base
+  // becomes serverUrl, and the input below is not rendered. Unpinned or
+  // unreachable /config leaves today's behavior untouched.
+  useEffect(() => {
+    let alive = true;
+    configLoader().then((config) => {
+      if (!alive || !config.webdavBaseUrl) return;
+      setPinnedBaseUrl(config.webdavBaseUrl);
+      setServerUrl(config.webdavBaseUrl);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [configLoader]);
 
   function chooseTheme(name) {
     setTheme(name);
@@ -126,7 +153,7 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
               <strong>
                 {resume.droppedCount} saved{" "}
                 {resume.droppedCount === 1 ? "Decision was" : "Decisions were"} dropped —
-                those {resume.droppedCount === 1 ? "file is" : "files are"} no longer in the
+                those {resume.droppedCount === 1 ? "Asset is" : "Assets are"} no longer in the
                 Source Folder.
               </strong>
             )}
@@ -140,15 +167,17 @@ export default function ConnectScreen({ onStart, clientFactory = DEFAULT_CLIENT_
       ) : (
         <>
           <p>
-            <label>
-              Server URL{" "}
-              <input
-                aria-label="Server URL"
-                value={serverUrl}
-                onChange={(event) => setServerUrl(event.target.value)}
-                className="w-full"
-              />
-            </label>
+            {!pinnedBaseUrl && (
+              <label>
+                Server URL{" "}
+                <input
+                  aria-label="Server URL"
+                  value={serverUrl}
+                  onChange={(event) => setServerUrl(event.target.value)}
+                  className="w-full"
+                />
+              </label>
+            )}
           </p>
           <p>
             <label>

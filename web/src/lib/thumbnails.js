@@ -7,10 +7,10 @@
 // URL.revokeObjectURL.
 //
 // Every failure mode answers null — meaning "no preview", never a thrown
-// error: formats without a Thumbnail (RAW, see lib/photos.js), any
+// error: formats without a Thumbnail (RAW, see lib/assets.js), any
 // non-200 response, network errors, and object-URL creation failures.
 
-import { supportsThumbnail } from "./photos.js";
+import { supportsThumbnail } from "./assets.js";
 
 /**
  * Create a thumbnail loader bound to one server's credentials.
