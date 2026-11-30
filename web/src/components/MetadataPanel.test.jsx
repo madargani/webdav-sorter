@@ -130,6 +130,24 @@ describe("MetadataPanel rendering", () => {
     await waitFor(() => expect(panel).toHaveTextContent(/recorded capture date/i));
   });
 
+  it("never flashes the empty-state note while the metadata fetch is in flight", async () => {
+    let resolveFetch;
+    const deferred = new Promise((resolve) => {
+      resolveFetch = resolve;
+    });
+    render(<MetadataPanel asset={photo()} loadMetadata={() => deferred} />);
+
+    const panel = await screen.findByRole("region", { name: /metadata panel/i });
+    expect(panel).toHaveTextContent(/loading metadata/i);
+    // In flight: neither the fallback date nor the empty-state note yet.
+    expect(panel).not.toHaveTextContent(/file date/i);
+    expect(panel).not.toHaveTextContent(/no recorded metadata/i);
+
+    resolveFetch(null);
+    await waitFor(() => expect(panel).toHaveTextContent(/file date/i));
+    expect(panel).toHaveTextContent(/no recorded metadata/i);
+  });
+
   it("never throws — a rejecting loader degrades to the fallback date", async () => {
     render(
       <MetadataPanel

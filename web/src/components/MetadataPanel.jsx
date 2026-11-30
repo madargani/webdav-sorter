@@ -55,8 +55,12 @@ export default function MetadataPanel({ asset, loadMetadata }) {
       ? `${meta.width} × ${meta.height}`
       : null;
   // "Something for every Asset" (spec): when no recorded fact survived
-  // parsing, say so plainly — the fallback date above still shows.
-  const empty = meta == null || !(meta.dateTaken || gps || meta.duration != null || resolution);
+  // parsing, say so plainly — the fallback date above still shows. Only
+  // once the Asset's metadata has actually resolved (undefined = the
+  // fetch is still in flight); loading never flashes the note.
+  const empty =
+    meta !== undefined &&
+    (meta == null || !(meta.dateTaken || gps || meta.duration != null || resolution));
 
   return (
     <section
