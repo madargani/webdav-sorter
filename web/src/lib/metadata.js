@@ -13,6 +13,8 @@
 // location data leaving the deployment), and junk fields are absent
 // rather than rendered.
 
+import { encodeBasicAuth } from "./basic-auth.js";
+
 /**
  * Create a metadata loader bound to one server's credentials.
  *
@@ -127,13 +129,4 @@ export function mapLinkFor(gps) {
   const lat = String(latitude);
   const lon = String(longitude);
   return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
-}
-
-// Mirrors the private helper in lib/webdav.js (kept there); duplicated
-// here because the WebDAV client deliberately never exposes credentials.
-function encodeBasicAuth(username = "", password = "") {
-  const utf8 = new TextEncoder().encode(`${username}:${password}`);
-  let binary = "";
-  for (const byte of utf8) binary += String.fromCharCode(byte);
-  return btoa(binary);
 }

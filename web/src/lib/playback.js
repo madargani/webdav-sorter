@@ -9,6 +9,8 @@
 // credentials live in memory only (Connect screen wiring) and never reach
 // localStorage.
 
+import { encodeBasicAuth } from "./basic-auth.js";
+
 /**
  * Build the proxy playback URL for one Video Asset.
  *
@@ -29,13 +31,4 @@ export function assetPlaybackUrl(
     auth: `Basic ${encodeBasicAuth(username, password)}`,
   });
   return `${playbackPath}?${params.toString()}`;
-}
-
-// Mirrors the private helper in lib/webdav.js (kept there); duplicated
-// here because the WebDAV client deliberately never exposes credentials.
-function encodeBasicAuth(username = "", password = "") {
-  const utf8 = new TextEncoder().encode(`${username}:${password}`);
-  let binary = "";
-  for (const byte of utf8) binary += String.fromCharCode(byte);
-  return btoa(binary);
 }
