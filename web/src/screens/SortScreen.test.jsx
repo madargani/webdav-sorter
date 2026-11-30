@@ -11,6 +11,7 @@ import { render, screen, within, cleanup, waitFor } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { WebDAVClient } from "../lib/webdav.js";
 import { createThumbnailLoader } from "../lib/thumbnails.js";
+import { createPosterFrameLoader } from "../lib/poster-frames.js";
 import { getRecentFolders, recordRecentFolders } from "../lib/recent-folders.js";
 import SortScreen from "./SortScreen.jsx";
 
@@ -22,7 +23,7 @@ afterEach(cleanup);
 beforeEach(() => {
   localStorage.clear();
   // jsdom lacks object URLs; the screen's contract is to create one per
-  // loaded thumbnail and release it when the photo changes or unmounts.
+  // loaded thumbnail and release it when the Asset changes or unmounts.
   URL.createObjectURL = vi.fn(() => `blob:${Math.random()}`);
   URL.revokeObjectURL = vi.fn();
 });
@@ -61,10 +62,11 @@ function davResponse(xml, status = 207) {
   return { ok: status < 300, status, text: async () => xml };
 }
 
-/** fetchImpl routing /dav and /thumb by URL. */
-function fixtureFetch({ folders = {}, thumbs = {}, thumbResponse } = {}) {
+/** fetchImpl routing /dav, /thumb and /poster by URL. */
+function fixtureFetch({ folders = {}, thumbs = {}, posters = {}, thumbResponse } = {}) {
   const davCalls = [];
   const thumbCalls = [];
+  const posterCalls = [];
   const fetchImpl = vi.fn(async (url) => {
     if (url.startsWith("/thumb?")) {
       thumbCalls.push(url);
@@ -74,13 +76,20 @@ function fixtureFetch({ folders = {}, thumbs = {}, thumbResponse } = {}) {
       if (!respond) return { ok: false, status: 404, blob: async () => new Blob() };
       return respond();
     }
+    if (url.startsWith("/poster?")) {
+      posterCalls.push(url);
+      const params = new URLSearchParams(url.slice("/poster?".length));
+      const respond = posters[params.get("assetPath")];
+      if (!respond) return { ok: false, status: 415, blob: async () => new Blob() };
+      return respond();
+    }
     davCalls.push(url);
     const path = decodeURIComponent(url.replace(/^\/dav/, "").replace(/\/+$/, "")) || "/";
     const xml = folders[path];
     if (xml === undefined) throw new Error(`no fixture for ${path}`);
     return davResponse(xml);
   });
-  return { fetchImpl, davCalls, thumbCalls };
+  return { fetchImpl, davCalls, thumbCalls, posterCalls };
 }
 
 const webpResponse = () => ({
@@ -121,9 +130,11 @@ function renderSort(overrides = {}, fixtureOptions = {}) {
     ...overrides,
   };
   if (fixtureOptions.fetchImpl && !overrides.thumbLoaderFactory) {
-    // Same fixture function routes /dav and /thumb.
+    // Same fixture function routes /dav, /thumb and /poster.
     props.thumbLoaderFactory = (options) =>
       createThumbnailLoader({ ...options, fetchImpl: fixtureOptions.fetchImpl });
+    props.posterLoaderFactory = (options) =>
+      createPosterFrameLoader({ ...options, fetchImpl: fixtureOptions.fetchImpl });
   }
   const rendered = render(<Harness {...props} />);
   return { ...props, ...rendered };
@@ -140,11 +151,11 @@ function standardFixtures() {
 // --- Tests ---------------------------------------------------------------
 
 describe("SortScreen listing", () => {
-  it("lists the Source Folder and shows the oldest photo first, photos only", async () => {
+  it("lists the Source Folder and shows the oldest Asset first", async () => {
     const { fetchImpl } = standardFixtures();
     renderSort({}, { fetchImpl });
 
-    const card = await screen.findByRole("region", { name: /photo a\.jpg/i });
+    const card = await screen.findByRole("region", { name: /asset a\.jpg/i });
     expect(card).toHaveTextContent("a.jpg");
     expect(card).toHaveTextContent("1.0 KiB");
     expect(screen.getByText(/1 of 3/)).toBeInTheDocument();
@@ -154,14 +165,14 @@ describe("SortScreen listing", () => {
     );
   });
 
-  it("skips already-decided photos and opens on the first undecided one (resume)", async () => {
+  it("skips already-decided Assets and opens on the first undecided one (resume)", async () => {
     const { fetchImpl } = standardFixtures();
     renderSort(
       { initialDecisions: { "/Photos/a.jpg": { type: "skip", decidedAt: "…" } } },
       { fetchImpl },
     );
 
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 
   it("shows an error with retry when the Source Folder listing fails", async () => {
@@ -185,21 +196,21 @@ describe("SortScreen listing", () => {
     broken = false;
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
   });
 });
 
 describe("SortScreen decisions", () => {
-  it("Skip records a skip Decision and advances to the next photo", async () => {
+  it("Skip records a skip Decision and advances to the next Asset", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
 
     expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", { type: "skip" });
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 
   it("choosing a Destination Folder records a move Decision with that folder", async () => {
@@ -207,7 +218,7 @@ describe("SortScreen decisions", () => {
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
 
     // The shared DirectoryPicker modal opens with the destination flavor.
@@ -221,15 +232,15 @@ describe("SortScreen decisions", () => {
       destination: { path: "/Archive", name: "Archive" },
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 
-  it("Escape dismisses the Destination Folder picker, leaving the photo undecided on the same card", async () => {
+  it("Escape dismisses the Destination Folder picker, leaving the Asset undecided on the same card", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
     await screen.findByRole("dialog", { name: "Choose the Destination Folder" });
 
@@ -237,7 +248,7 @@ describe("SortScreen decisions", () => {
 
     expect(onDecide).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
   });
 
   it("the Cancel button dismisses the picker without a Decision", async () => {
@@ -245,61 +256,61 @@ describe("SortScreen decisions", () => {
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
     const dialog = await screen.findByRole("dialog", { name: "Choose the Destination Folder" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     expect(onDecide).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
   });
 
-  it("Back revokes the previous photo's Decision — a Skip included — and reopens that photo; disabled at the first photo", async () => {
+  it("Back revokes the previous Asset's Decision — a Skip included — and reopens that Asset; disabled at the first Asset", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onRevoke } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Skip" })); // skip a
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" })); // skip b
 
-    await screen.findByRole("region", { name: /photo c\.cr2/i });
+    await screen.findByRole("region", { name: /asset c\.cr2/i });
     await user.click(screen.getByRole("button", { name: "Back" }));
 
     expect(onRevoke).toHaveBeenCalledWith("/Photos/b.jpg");
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 });
 
 describe("SortScreen Done", () => {
-  it("Done ends the Sortie early; unseen photos get no Decision (Skip semantics)", async () => {
+  it("Done ends the Sortie early; unseen Assets get no Decision (Skip semantics)", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onDecide, onDone } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Done" }));
 
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onDecide).toHaveBeenCalledTimes(1); // only a.jpg; b and c stay undecided
   });
 
-  it("deciding the last photo is an implicit Done", async () => {
+  it("deciding the last Asset is an implicit Done", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onDone } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
-    await screen.findByRole("region", { name: /photo c\.cr2/i });
+    await screen.findByRole("region", { name: /asset c\.cr2/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
 
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
@@ -307,12 +318,12 @@ describe("SortScreen Done", () => {
 });
 
 describe("SortScreen swipe and keyboard", () => {
-  it("swiping the photo card left records a Skip and advances", async () => {
+  it("swiping the Asset card left records a Skip and advances", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    const card = await screen.findByRole("region", { name: /photo a\.jpg/i });
+    const card = await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.pointer([
       { keys: "[MouseLeft>]", target: card, coords: { x: 200, y: 10 } },
       { coords: { x: 80, y: 10 } },
@@ -320,7 +331,7 @@ describe("SortScreen swipe and keyboard", () => {
     ]);
 
     expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", { type: "skip" });
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 
   it("a small horizontal drag is not a Decision", async () => {
@@ -328,7 +339,7 @@ describe("SortScreen swipe and keyboard", () => {
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    const card = await screen.findByRole("region", { name: /photo a\.jpg/i });
+    const card = await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.pointer([
       { keys: "[MouseLeft>]", target: card, coords: { x: 200, y: 10 } },
       { coords: { x: 190, y: 10 } },
@@ -336,7 +347,7 @@ describe("SortScreen swipe and keyboard", () => {
     ]);
 
     expect(onDecide).not.toHaveBeenCalled();
-    expect(screen.getByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
   });
 
   it("ArrowRight records a Skip and advances", async () => {
@@ -344,28 +355,28 @@ describe("SortScreen swipe and keyboard", () => {
     const { fetchImpl } = standardFixtures();
     const { onDecide } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.keyboard("{ArrowRight}");
 
     expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", { type: "skip" });
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 
-  it("ArrowLeft is Back: revokes the previous Decision, and does nothing at the first photo", async () => {
+  it("ArrowLeft is Back: revokes the previous Decision, and does nothing at the first Asset", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     const { onRevoke } = renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.keyboard("{ArrowLeft}");
     expect(onRevoke).not.toHaveBeenCalled();
 
     await user.keyboard("{ArrowRight}"); // skip a
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.keyboard("{ArrowLeft}");
 
     expect(onRevoke).toHaveBeenCalledWith("/Photos/a.jpg");
-    expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
   });
 });
 
@@ -384,7 +395,7 @@ describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
     });
     const { onDecide } = renderSort({ recent: RECENT }, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
     expect(within(quickChoose).getByRole("button", { name: "2026" })).toBeInTheDocument();
     expect(within(quickChoose).getByRole("button", { name: "Archive" })).toBeInTheDocument();
@@ -398,7 +409,7 @@ describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
     // The picker never opened: the only WebDAV listing is the Source
     // Folder's — no tree PROPFIND for the picker's root level.
     expect(davCalls).toEqual(["/dav/Photos"]);
-    expect(await screen.findByRole("region", { name: /photo b\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset b\.jpg/i })).toBeInTheDocument();
   });
 
   it("reads Recent Folders through the existing store; choosing never refreshes them (only a confirmed Batch does)", async () => {
@@ -410,7 +421,7 @@ describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
       { fetchImpl },
     );
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Archive" }));
 
     expect(onDecide).toHaveBeenCalledWith("/Photos/a.jpg", {
@@ -426,7 +437,7 @@ describe("SortScreen Recent Folders quick-choose (issue #15)", () => {
     const { fetchImpl } = standardFixtures();
     renderSort({ recent: [] }, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
 
     const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
     expect(within(quickChoose).getByText(/no recent destination folders yet/i)).toBeInTheDocument();
@@ -450,7 +461,7 @@ describe("SortScreen thumbnails", () => {
     expect(URL.createObjectURL).toHaveBeenCalled();
   });
 
-  it("releases the object URL when advancing to the next photo", async () => {
+  it("releases the object URL when advancing to the next Asset", async () => {
     const user = userEvent.setup();
     const { fetchImpl } = standardFixtures();
     renderSort({}, { fetchImpl });
@@ -459,7 +470,7 @@ describe("SortScreen thumbnails", () => {
     const created = URL.createObjectURL.mock.results.at(-1).value;
 
     await user.click(screen.getByRole("button", { name: "Skip" }));
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
 
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(created));
   });
@@ -471,7 +482,7 @@ describe("SortScreen thumbnails", () => {
     });
     renderSort({}, { fetchImpl });
 
-    const card = await screen.findByRole("region", { name: /photo a\.jpg/i });
+    const card = await screen.findByRole("region", { name: /asset a\.jpg/i });
     await waitFor(() => expect(screen.getByText(/no preview available/i)).toBeInTheDocument());
     expect(card).toHaveTextContent("a.jpg");
     expect(card).toHaveTextContent("1.0 KiB");
@@ -483,14 +494,94 @@ describe("SortScreen thumbnails", () => {
     const user = userEvent.setup();
     renderSort({}, { fetchImpl });
 
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
     await user.click(await screen.findByRole("button", { name: "Skip" })); // skip b too
 
-    const card = await screen.findByRole("region", { name: /photo c\.cr2/i });
+    const card = await screen.findByRole("region", { name: /asset c\.cr2/i });
     expect(await screen.findByText(/no preview available/i)).toBeInTheDocument();
     expect(card).toHaveTextContent("c.cr2");
     expect(card).toHaveTextContent("976.6 KiB");
     expect(thumbCalls.filter((url) => url.includes("c.cr2"))).toHaveLength(0);
+  });
+});
+
+// --- Video Assets (issue #19) --------------------------------------------
+// A mixed-media Source Folder: the Video sorts by the same Decisions as
+// the Photos. Oldest first — the clip predates both photos.
+const MIXED_XML = multistatus("/Photos", [
+  { path: "/Photos/b.jpg", lastModified: "Wed, 02 Jan 2026 10:00:00 GMT", etag: '"b"', size: 2048 },
+  { path: "/Photos/a.jpg", lastModified: "Fri, 01 Jan 2026 10:00:00 GMT", etag: '"a"', size: 1024 },
+  {
+    path: "/Photos/clip.mp4",
+    lastModified: "Thu, 01 Jan 2026 09:00:00 GMT",
+    etag: '"clip"',
+    size: 40 * 1024 * 1024,
+  },
+]);
+
+const posterResponse = () => ({
+  ok: true,
+  status: 200,
+  blob: async () => new Blob(["poster"], { type: "image/jpeg" }),
+});
+
+function mixedFixtures({ posters } = {}) {
+  const fixtures = fixtureFetch({
+    folders: { "/Photos": MIXED_XML, "/": ROOT_XML },
+    thumbs: { "/Photos/a.jpg": webpResponse },
+    posters,
+  });
+  return fixtures;
+}
+
+describe("SortScreen Video Assets", () => {
+  it("queues Videos alongside Photos, oldest first", async () => {
+    const { fetchImpl } = mixedFixtures({ posters: { "/Photos/clip.mp4": posterResponse } });
+    renderSort({}, { fetchImpl });
+
+    const card = await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    expect(card).toHaveTextContent("clip.mp4");
+    expect(card).toHaveTextContent("40.0 MiB");
+    expect(screen.getByText(/1 of 3/)).toBeInTheDocument();
+  });
+
+  it("renders a native <video controls> streaming through the proxy, with the Poster Frame", async () => {
+    const { fetchImpl } = mixedFixtures({ posters: { "/Photos/clip.mp4": posterResponse } });
+    const { container } = renderSort({}, { fetchImpl });
+
+    await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    const video = container.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute("controls");
+    expect(video.getAttribute("src")).toContain("/playback?");
+    expect(video.getAttribute("src")).toContain("assetPath=%2FPhotos%2Fclip.mp4");
+    // Credentials travel per request (the connection is the dev fixture's).
+    expect(video.getAttribute("src")).toContain("auth=");
+  });
+
+  it("fetches /poster with credentials for the Video's Poster Frame", async () => {
+    const { fetchImpl, posterCalls } = mixedFixtures({ posters: { "/Photos/clip.mp4": posterResponse } });
+    renderSort({}, { fetchImpl });
+
+    await waitFor(() => expect(posterCalls).toHaveLength(1));
+    expect(posterCalls[0]).toContain("assetPath=%2FPhotos%2Fclip.mp4");
+    expect(posterCalls[0]).toContain("etag=%22clip%22");
+  });
+
+  it("a Video without a Poster Frame is still fully sortable: no-preview card plus playback", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl } = mixedFixtures({ posters: {} }); // every /poster misses
+    const rendered = renderSort({}, { fetchImpl });
+    const onDecide = rendered.onDecide;
+
+    const card = await screen.findByRole("region", { name: /asset clip\.mp4/i });
+    expect(await within(card).findByText(/no preview available/i)).toBeInTheDocument();
+    expect(rendered.container.querySelector("video")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    expect(onDecide).toHaveBeenCalledWith("/Photos/clip.mp4", { type: "skip" });
+    // The queue advances to the oldest Photo.
+    expect(await screen.findByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
   });
 });

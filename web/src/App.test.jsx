@@ -53,7 +53,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: /start sorting/i }));
 
     await screen.findByRole("heading", { name: "Sorting /" });
-    expect(screen.getByText(/no photos to sort/i)).toBeInTheDocument();
+    expect(screen.getByText(/no assets to sort/i)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Connect" })).not.toBeInTheDocument();
   });
 });
@@ -94,13 +94,13 @@ async function startSortieOnRoot(user) {
 describe("App review round trip", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("reopens a reviewed photo in the sorting screen without deleting its Decision", async () => {
+  it("reopens a reviewed Asset in the sorting screen without deleting its Decision", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 })));
     const user = userEvent.setup();
 
     await startSortieOnRoot(user);
     await user.click(screen.getByRole("button", { name: "Skip" })); // a.jpg
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" })); // b.jpg: implicit Done
 
     await screen.findByRole("heading", { name: /review decisions/i });
@@ -109,9 +109,9 @@ describe("App review round trip", () => {
 
     await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
 
-    // Positioned on that photo, Decision intact — Done returns to Review
+    // Positioned on that Asset, Decision intact — Done returns to Review
     // with the row still listed as a Skip.
-    expect(await screen.findByRole("region", { name: /photo a\.jpg/i })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /asset a\.jpg/i })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
     await screen.findByRole("heading", { name: /review decisions/i });
     const rowA = screen.getByText("a.jpg").closest("li");
@@ -124,12 +124,12 @@ describe("App review round trip", () => {
 
     await startSortieOnRoot(user);
     await user.click(screen.getByRole("button", { name: "Skip" })); // a.jpg → Skip
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" })); // b.jpg: implicit Done
     await screen.findByRole("heading", { name: /review decisions/i });
 
     await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
     const pickerDialog = await screen.findByRole("dialog", {
       name: "Choose the Destination Folder",
@@ -137,7 +137,7 @@ describe("App review round trip", () => {
     await user.click(within(pickerDialog).getByRole("button", { name: "Archive" }));
     await user.click(within(pickerDialog).getByRole("button", { name: "Set Destination Folder" }));
 
-    // Re-deciding the last photo is an implicit Done → back at Review.
+    // Re-deciding the last Asset is an implicit Done → back at Review.
     await screen.findByRole("heading", { name: /review decisions/i });
     const rowA = screen.getByText("a.jpg").closest("li");
     expect(within(rowA).getByText(/archive/i)).toBeInTheDocument();
@@ -150,7 +150,7 @@ describe("App review round trip", () => {
 // Recent Folders are now refreshed by every Destination Folder *choice*
 // during sorting (picker or quick-choose), not by the executed Batch.
 // These test App's wiring: the choice reaches the store and the
-// quick-choose reflects it on the very next photo, mid-Sortie.
+// quick-choose reflects it on the very next Asset, mid-Sortie.
 
 describe("App Recent Folders refresh on choice", () => {
   afterEach(() => {
@@ -158,7 +158,7 @@ describe("App Recent Folders refresh on choice", () => {
     localStorage.clear();
   });
 
-  it("a picker choice joins the quick-choose immediately, on the next photo", async () => {
+  it("a picker choice joins the quick-choose immediately, on the next Asset", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
     const user = userEvent.setup();
     await startSortieOnRoot(user);
@@ -176,7 +176,7 @@ describe("App Recent Folders refresh on choice", () => {
 
     // b.jpg is up: the quick-choose offers Archive already, same Sortie —
     // no batch executed in between.
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     const quickChoose = screen.getByRole("region", { name: /recent destination folders/i });
     expect(within(quickChoose).getByRole("button", { name: "Archive" })).toBeInTheDocument();
     expect(
@@ -184,7 +184,7 @@ describe("App Recent Folders refresh on choice", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("a quick-choose click promotes that folder to most-recent on the next photo", async () => {
+  it("a quick-choose click promotes that folder to most-recent on the next Asset", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 }))); // thumbs miss
     // Pre-seeded recency: B was used more recently than A.
     localStorage.setItem(
@@ -202,7 +202,7 @@ describe("App Recent Folders refresh on choice", () => {
     await user.click(within(quickChoose).getByRole("button", { name: "A" }));
 
     // b.jpg is up: A has been promoted ahead of B.
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     const refreshed = screen.getByRole("region", { name: /recent destination folders/i });
     const names = within(refreshed)
       .getAllByRole("button")
@@ -220,17 +220,17 @@ describe("App Recent Folders refresh on choice", () => {
     const user = userEvent.setup();
     await startSortieOnRoot(user);
 
-    // Decide both photos (implicit Done), then reopen a.jpg twice to
+    // Decide both Assets (implicit Done), then reopen a.jpg twice to
     // change its mind: /Archive via the picker, then /A via the
     // quick-choose.
     await user.click(screen.getByRole("button", { name: "Skip" })); // a.jpg
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" })); // b.jpg
     await screen.findByRole("heading", { name: /review decisions/i });
 
     // Reopen #1: choice 1 — /Archive via the picker.
     await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: /choose destination folder/i }));
     const pickerDialog = await screen.findByRole("dialog", {
       name: "Choose the Destination Folder",
@@ -241,7 +241,7 @@ describe("App Recent Folders refresh on choice", () => {
 
     // Reopen #2: choice 2 — /A via the quick-choose, replacing /Archive.
     await user.click(screen.getByRole("button", { name: "Reopen a.jpg" }));
-    await screen.findByRole("region", { name: /photo a\.jpg/i });
+    await screen.findByRole("region", { name: /asset a\.jpg/i });
     await user.click(screen.getByRole("button", { name: "A" }));
     await screen.findByRole("heading", { name: /review decisions/i });
 
@@ -300,7 +300,7 @@ describe("App execute round trip", () => {
     });
     await user.click(within(pickerDialog).getByRole("button", { name: "Archive" }));
     await user.click(within(pickerDialog).getByRole("button", { name: "Set Destination Folder" }));
-    await screen.findByRole("region", { name: /photo b\.jpg/i });
+    await screen.findByRole("region", { name: /asset b\.jpg/i });
     await user.click(screen.getByRole("button", { name: "Skip" }));
     await screen.findByRole("heading", { name: /review decisions/i });
 
