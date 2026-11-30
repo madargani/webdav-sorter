@@ -17,9 +17,12 @@
 
 import http from "node:http";
 import path from "node:path";
+import os from "node:os";
 import { createHash } from "node:crypto";
-import { mkdirSync, existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { mkdirSync, existsSync, createWriteStream } from "node:fs";
+import { readFile, writeFile, unlink } from "node:fs/promises";
 import sharp from "sharp";
 import { evictThumbCache } from "./thumb-cache.js";
 import { createStaticHandler } from "./static.js";
@@ -141,6 +144,60 @@ export function createProxyHandler(
     return h;
   }
 
+  /** A temp staging file for a full downloaded clip (ffmpeg/ffprobe need
+   * a seekable file). Always in the OS temp dir — never in the
+   * size-capped Thumbnail cache, where a whole clip would transiently
+   * blow THUMB_MAX_BYTES and evict real cached entries (matching the
+   * extractor's own temp choice, poster-extractor.js). */
+  function tempClipPath(prefix) {
+    return path.join(os.tmpdir(), `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}.input`);
+  }
+
+  /**
+   * One cached Asset route: /thumb, /poster and /meta share the shape —
+   * format whitelist → sha1(base|path|etag) cache key → cached read →
+   * origin fetch → 502 → produce → cache write → evict. Behavior is
+   * identical across the three; only the extension whitelist, content
+   * type, and producer differ.
+   *
+   * `formatMessage(ext)` answers the 415 body when the Asset's
+   * extension is not served at all, null otherwise. `produce` answers a
+   * Buffer to serve and cache, or an error response `{status, message}`
+   * (a thrown error propagates to the handler's catch, as before).
+   */
+  async function serveCachedAsset({ req, res, base, assetPath, etag, cacheExt, contentType, formatMessage, produce }) {
+    const ext = path.extname(assetPath).toLowerCase();
+    const badFormat = formatMessage(ext);
+    if (badFormat) return send(res, 415, badFormat);
+
+    const cachePath = path.join(
+      thumbDir,
+      createHash("sha1").update(`${base}|${assetPath}|${etag ?? "none"}`).digest("hex") + cacheExt,
+    );
+    if (existsSync(cachePath)) {
+      const cached = await readFile(cachePath);
+      res.writeHead(200, { "content-type": contentType, "content-length": cached.length });
+      return res.end(cached);
+    }
+
+    const origin = resolveAgainstBase(base, assetPath);
+    const upstream = await fetchImpl(origin, {
+      headers: { authorization: req.headers.authorization ?? "" },
+    });
+    if (!upstream.ok) return send(res, 502, `origin returned ${upstream.status}\n`);
+
+    const body = await produce({ upstream, ext });
+    if (!Buffer.isBuffer(body)) return send(res, body.status, body.message);
+
+    await writeFile(cachePath, body);
+    // Best-effort: a cache-GC failure must not fail the Asset's response.
+    await evictThumbCache({ dir: thumbDir, maxBytes: thumbMaxBytes }).catch((err) =>
+      console.error("thumb cache eviction failed:", err),
+    );
+    res.writeHead(200, { "content-type": contentType, "content-length": body.length });
+    return res.end(body);
+  }
+
   return async (req, res) => {
     try {
       const url = new URL(req.url, "http://localhost");
@@ -179,7 +236,6 @@ export function createProxyHandler(
         if (upstream.body) {
           // Buffer pass-through is fine: PROPFIND bodies are small and MOVE
           // returns no body. Original-file GETs stream through Readable.
-          const { Readable } = await import("node:stream");
           Readable.fromWeb(upstream.body).pipe(res);
         } else res.end();
         return;
@@ -193,37 +249,22 @@ export function createProxyHandler(
         if (!base || !photoPath) return send(res, 400, "base and photoPath required\n");
         if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
-        const ext = path.extname(photoPath).toLowerCase();
-        if (!THUMB_FORMATS.has(ext)) return send(res, 415, "no thumbnail for this format\n");
-
-        const cachePath = path.join(
-          thumbDir,
-          createHash("sha1").update(`${base}|${photoPath}|${etag ?? "none"}`).digest("hex") + ".webp",
-        );
-        if (existsSync(cachePath)) {
-          const cached = await readFile(cachePath);
-          res.writeHead(200, { "content-type": "image/webp", "content-length": cached.length });
-          return res.end(cached);
-        }
-
-        const origin = resolveAgainstBase(base, photoPath);
-        const upstream = await fetchImpl(origin, {
-          headers: { authorization: req.headers.authorization ?? "" },
+        return serveCachedAsset({
+          req,
+          res,
+          base,
+          assetPath: photoPath,
+          etag,
+          cacheExt: ".webp",
+          contentType: "image/webp",
+          formatMessage: (ext) => (THUMB_FORMATS.has(ext) ? null : "no thumbnail for this format\n"),
+          produce: async ({ upstream }) =>
+            sharp(Buffer.from(await upstream.arrayBuffer()))
+              .rotate() // respect EXIF orientation
+              .resize(THUMB_SIZE, THUMB_SIZE, { fit: "inside", withoutEnlargement: true })
+              .webp({ quality: 80 })
+              .toBuffer(),
         });
-        if (!upstream.ok) return send(res, 502, `origin returned ${upstream.status}\n`);
-
-        const thumb = await sharp(Buffer.from(await upstream.arrayBuffer()))
-          .rotate() // respect EXIF orientation
-          .resize(THUMB_SIZE, THUMB_SIZE, { fit: "inside", withoutEnlargement: true })
-          .webp({ quality: 80 })
-          .toBuffer();
-        await writeFile(cachePath, thumb);
-        // Best-effort: a cache-GC failure must not fail the thumbnail.
-        await evictThumbCache({ dir: thumbDir, maxBytes: thumbMaxBytes }).catch((err) =>
-          console.error("thumb cache eviction failed:", err),
-        );
-        res.writeHead(200, { "content-type": "image/webp", "content-length": thumb.length });
-        return res.end(thumb);
       }
 
       // --- Poster Frames (issue #19): same cache machinery as Thumbnails;
@@ -236,53 +277,37 @@ export function createProxyHandler(
         if (!base || !assetPath) return send(res, 400, "base and assetPath required\n");
         if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
-        const ext = path.extname(assetPath).toLowerCase();
-        if (!VIDEO_FORMATS.has(ext)) return send(res, 415, "no poster frame for this format\n");
+        return serveCachedAsset({
+          req,
+          res,
+          base,
+          assetPath,
+          etag,
+          cacheExt: ".jpg",
+          contentType: "image/jpeg",
+          formatMessage: (ext) => (VIDEO_FORMATS.has(ext) ? null : "no poster frame for this format\n"),
+          // ffmpeg needs a seekable file, so the clip lands in a temp
+          // file first; the extractor samples a frame partway into the clip.
+          produce: async ({ upstream }) => {
+            const tempFile = tempClipPath("extract");
+            try {
+              await pipeline(Readable.fromWeb(upstream.body), createWriteStream(tempFile));
+            } catch (err) {
+              await unlinkQuiet(tempFile);
+              return { status: 502, message: `could not fetch the clip: ${err.message ?? err}\n` };
+            }
 
-        const cachePath = path.join(
-          thumbDir,
-          createHash("sha1").update(`${base}|${assetPath}|${etag ?? "none"}`).digest("hex") + ".jpg",
-        );
-        if (existsSync(cachePath)) {
-          const cached = await readFile(cachePath);
-          res.writeHead(200, { "content-type": "image/jpeg", "content-length": cached.length });
-          return res.end(cached);
-        }
-
-        const origin = resolveAgainstBase(base, assetPath);
-        const upstream = await fetchImpl(origin, {
-          headers: { authorization: req.headers.authorization ?? "" },
+            let poster = null;
+            try {
+              poster = await extractPoster({ filePath: tempFile });
+            } catch (err) {
+              console.error("poster frame extraction failed:", err);
+            }
+            await unlinkQuiet(tempFile);
+            if (!poster) return { status: 502, message: "no poster frame for this clip\n" };
+            return poster;
+          },
         });
-        if (!upstream.ok) return send(res, 502, `origin returned ${upstream.status}\n`);
-
-        // ffmpeg needs a seekable file, so the clip lands in a temp file
-        // first; the extractor samples a frame partway into the clip.
-        const tempFile = path.join(thumbDir, `extract-${Date.now()}-${Math.random().toString(36).slice(2)}.input`);
-        try {
-          const { pipeline } = await import("node:stream/promises");
-          const { Readable } = await import("node:stream");
-          const { createWriteStream } = await import("node:fs");
-          await pipeline(Readable.fromWeb(upstream.body), createWriteStream(tempFile));
-        } catch (err) {
-          await unlinkQuiet(tempFile);
-          return send(res, 502, `could not fetch the clip: ${err.message ?? err}\n`);
-        }
-
-        let poster = null;
-        try {
-          poster = await extractPoster({ filePath: tempFile });
-        } catch (err) {
-          console.error("poster frame extraction failed:", err);
-        }
-        await unlinkQuiet(tempFile);
-        if (!poster) return send(res, 502, "no poster frame for this clip\n");
-
-        await writeFile(cachePath, poster);
-        await evictThumbCache({ dir: thumbDir, maxBytes: thumbMaxBytes }).catch((err) =>
-          console.error("thumb cache eviction failed:", err),
-        );
-        res.writeHead(200, { "content-type": "image/jpeg", "content-length": poster.length });
-        return res.end(poster);
       }
 
       // --- Metadata (issue #20): the recorded facts about an Asset, on
@@ -298,63 +323,49 @@ export function createProxyHandler(
         if (!base || !assetPath) return send(res, 400, "base and assetPath required\n");
         if (!baseMatchesPin(base)) return send(res, 403, pinRejectedMessage(base));
 
-        const ext = path.extname(assetPath).toLowerCase();
-        const isVideoAsset = VIDEO_FORMATS.has(ext);
-        if (!isVideoAsset && !META_PHOTO_FORMATS.has(ext)) {
-          return send(res, 415, "no metadata for this format\n");
-        }
-
-        const cachePath = path.join(
-          thumbDir,
-          createHash("sha1").update(`${base}|${assetPath}|${etag ?? "none"}`).digest("hex") + ".json",
-        );
-        if (existsSync(cachePath)) {
-          const cached = await readFile(cachePath);
-          return send(res, 200, cached, "application/json");
-        }
-
-        const origin = resolveAgainstBase(base, assetPath);
-        const upstream = await fetchImpl(origin, {
-          headers: { authorization: req.headers.authorization ?? "" },
+        return serveCachedAsset({
+          req,
+          res,
+          base,
+          assetPath,
+          etag,
+          cacheExt: ".json",
+          contentType: "application/json",
+          formatMessage: (ext) =>
+            VIDEO_FORMATS.has(ext) || META_PHOTO_FORMATS.has(ext)
+              ? null
+              : "no metadata for this format\n",
+          produce: async ({ upstream, ext }) => {
+            let meta = null;
+            if (VIDEO_FORMATS.has(ext)) {
+              // ffprobe needs a seekable file, like the Poster Frame
+              // extractor.
+              const tempFile = tempClipPath("meta");
+              try {
+                await pipeline(Readable.fromWeb(upstream.body), createWriteStream(tempFile));
+              } catch (err) {
+                await unlinkQuiet(tempFile);
+                return { status: 502, message: `could not fetch the clip: ${err.message ?? err}\n` };
+              }
+              try {
+                meta = await parseVideoMeta({ filePath: tempFile });
+              } catch (err) {
+                console.error("video metadata parsing failed:", err);
+              }
+              await unlinkQuiet(tempFile);
+            } else {
+              try {
+                meta = await parsePhotoMeta({ buffer: Buffer.from(await upstream.arrayBuffer()) });
+              } catch (err) {
+                console.error("photo metadata parsing failed:", err);
+              }
+            }
+            if (!meta || typeof meta !== "object") {
+              return { status: 502, message: "no metadata for this file\n" };
+            }
+            return Buffer.from(JSON.stringify({ kind: VIDEO_FORMATS.has(ext) ? "video" : "photo", ...meta }));
+          },
         });
-        if (!upstream.ok) return send(res, 502, `origin returned ${upstream.status}\n`);
-
-        let meta = null;
-        if (isVideoAsset) {
-          // ffprobe needs a seekable file, like the Poster Frame extractor.
-          const tempFile = path.join(thumbDir, `meta-${Date.now()}-${Math.random().toString(36).slice(2)}.input`);
-          try {
-            const { pipeline } = await import("node:stream/promises");
-            const { Readable } = await import("node:stream");
-            const { createWriteStream } = await import("node:fs");
-            await pipeline(Readable.fromWeb(upstream.body), createWriteStream(tempFile));
-          } catch (err) {
-            await unlinkQuiet(tempFile);
-            return send(res, 502, `could not fetch the clip: ${err.message ?? err}\n`);
-          }
-          try {
-            meta = await parseVideoMeta({ filePath: tempFile });
-          } catch (err) {
-            console.error("video metadata parsing failed:", err);
-          }
-          await unlinkQuiet(tempFile);
-        } else {
-          try {
-            meta = await parsePhotoMeta({ buffer: Buffer.from(await upstream.arrayBuffer()) });
-          } catch (err) {
-            console.error("photo metadata parsing failed:", err);
-          }
-        }
-        if (!meta || typeof meta !== "object") {
-          return send(res, 502, "no metadata for this file\n");
-        }
-
-        const json = JSON.stringify({ kind: isVideoAsset ? "video" : "photo", ...meta });
-        await writeFile(cachePath, json);
-        await evictThumbCache({ dir: thumbDir, maxBytes: thumbMaxBytes }).catch((err) =>
-          console.error("thumb cache eviction failed:", err),
-        );
-        return send(res, 200, json, "application/json");
       }
 
       // --- Video playback (issue #19): stream through the proxy with
@@ -362,6 +373,8 @@ export function createProxyHandler(
       // headers, so the stateless contract travels in the query string
       // exactly like /thumb's `base`: base, assetPath, and the Basic
       // credentials, per request (ADR 0001). ---
+      // WARNING: never log req.url in this handler — the query string
+      // carries the credentials.
       if (url.pathname === "/playback" && req.method === "GET") {
         const base = url.searchParams.get("base");
         const assetPath = url.searchParams.get("assetPath");
@@ -379,7 +392,6 @@ export function createProxyHandler(
         delete responseHeaders["transfer-encoding"];
         res.writeHead(upstream.status, responseHeaders);
         if (upstream.body) {
-          const { Readable } = await import("node:stream");
           Readable.fromWeb(upstream.body).pipe(res);
         } else res.end();
         return;
@@ -431,6 +443,5 @@ export function createProxy(options = {}) {
 }
 
 async function unlinkQuiet(file) {
-  const { unlink } = await import("node:fs/promises");
   await unlink(file).catch(() => {});
 }

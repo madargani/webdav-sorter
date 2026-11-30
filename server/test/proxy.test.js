@@ -68,7 +68,7 @@ async function withProxy(options, fn) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    await fn(base);
+    await fn(base, thumbDir);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -193,6 +193,40 @@ test("/poster degrades to a non-200 when extraction yields no frame, never a 500
       );
       assert.equal(res.status, 502); // the client maps this to "no preview"
     });
+  });
+});
+
+test("/poster and /meta stage their temp clips outside the size-capped thumbnail cache dir", async () => {
+  // A full downloaded clip is neither a Thumbnail nor a Poster Frame: it
+  // must not live, even transiently, in the THUMB_MAX_BYTES-capped cache
+  // dir where it would evict real cached entries. The extractor's own
+  // temp output already lives in the OS temp dir; staging matches it.
+  await withUpstream(async (upstreamBase) => {
+    let extractorPath;
+    const extractor = async ({ filePath }) => {
+      extractorPath = filePath;
+      return Buffer.from("poster-frame-1");
+    };
+    let videoParserPath;
+    const videoParser = async ({ filePath }) => {
+      videoParserPath = filePath;
+      return { duration: 12.5, width: 1920, height: 1080 };
+    };
+    await withProxy(
+      { extractPoster: extractor, parseVideoMeta: videoParser },
+      async (proxyBase, thumbDir) => {
+        const q = `base=${encodeURIComponent(upstreamBase + "/")}`;
+        await fetch(`${proxyBase}/poster?${q}&assetPath=${encodeURIComponent("/files/clip.mp4")}`);
+        await fetch(`${proxyBase}/meta?${q}&assetPath=${encodeURIComponent("/files/clip.mp4")}`);
+
+        assert.ok(extractorPath, "the extractor was never invoked");
+        assert.ok(videoParserPath, "the video parser was never invoked");
+        const outside = (filePath) =>
+          !path.resolve(filePath).startsWith(path.resolve(thumbDir) + path.sep);
+        assert.ok(outside(extractorPath), `staged clip inside the cache dir: ${extractorPath}`);
+        assert.ok(outside(videoParserPath), `staged clip inside the cache dir: ${videoParserPath}`);
+      },
+    );
   });
 });
 
