@@ -146,7 +146,8 @@ function locateTiffView(buffer) {
 }
 
 /** Iterate the 12-byte entries of the IFD at `ifdAt`. Guards against a
- * corrupt entry table: a bad count or size just ends the walk. */
+ * corrupt entry table: a bad count, size, or out-of-bounds value field
+ * just ends the walk. */
 function* entriesAt({ ifdAt, base, buffer, read16, read32 }) {
   if (ifdAt < 0 || ifdAt + 2 > buffer.length) return;
   const count = read16(ifdAt);
@@ -159,6 +160,10 @@ function* entriesAt({ ifdAt, base, buffer, read16, read32 }) {
     const byteCount = unitCount * typeSize;
     if (!Number.isSafeInteger(byteCount) || byteCount > buffer.length) continue;
     const valueField = read32(cursor + 8);
+    // Bounds check before subarraying: the whole value field must live
+    // inside the buffer, not just start inside it (a corrupt offset
+    // otherwise yields a clipped payload instead of a skipped entry).
+    if (byteCount > 4 && base + valueField + byteCount > buffer.length) continue;
     const payload =
       byteCount <= 4
         ? buffer.subarray(cursor + 8, cursor + 8 + byteCount)

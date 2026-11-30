@@ -174,6 +174,27 @@ test("photo parser falls back to the IFD0 DateTime when no capture date exists",
   assert.equal((await parse({ buffer })).dateTaken, "2025-12-31T23:59:59.000Z");
 });
 
+test("photo parser skips entries whose value field runs past the buffer, never throwing", async () => {
+  const parse = createSharpPhotoMetaParser({ sharpImpl: failingSharp });
+  // Layout is deterministic: header(8) | IFD0 (1 entry: the ExifIFD
+  // pointer, 2+12+4) | ExifIFD count(2) + DateTimeOriginal entry(12).
+  // The entry starts at offset 28; its value field (offset 36)
+  // addresses the 20-byte date in the pool.
+  const whole = tiff({ exifEntries: [DATE_TIME_ORIGINAL] });
+  assert.equal(whole.readUInt16LE(28), 0x9003);
+
+  // A corrupt file: the value field points past the buffer entirely.
+  const pastEnd = Buffer.from(whole);
+  pastEnd.writeUInt32LE(pastEnd.length + 64, 36);
+  // A truncated file: the value field starts inside the buffer, but the
+  // 20-byte payload runs off its end.
+  const clipped = Buffer.from(whole);
+  clipped.writeUInt32LE(clipped.length - 4, 36);
+
+  assert.deepEqual(await parse({ buffer: pastEnd }), {});
+  assert.deepEqual(await parse({ buffer: clipped }), {});
+});
+
 /** A sharp stand-in that cannot read anything — forces the direct
  * TIFF-container path (RAW files sharp cannot open). */
 function failingSharp() {
