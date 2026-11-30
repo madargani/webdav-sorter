@@ -13,11 +13,16 @@ import { createProxy } from "../src/proxy.js";
 
 // --- Stub upstream WebDAV server ------------------------------------------
 
-/** Serve one file; honor single-part Range requests like a WebDAV server. */
-async function withUpstream(fn) {
+/** Serve one file; honor single-part Range requests like a WebDAV server.
+ * `refuse(url)` answers 401 instead — for upstream-auth failure tests. */
+async function withUpstream(fn, { refuse = () => false } = {}) {
   const server = http.createServer((req, res) => {
     if (req.method !== "GET" || !req.url.startsWith("/files/")) {
       res.writeHead(404).end();
+      return;
+    }
+    if (refuse(req.url)) {
+      res.writeHead(401).end();
       return;
     }
     const body = Buffer.from(`bytes-of-${req.url.slice("/files/".length)}`);
@@ -107,6 +112,148 @@ test("GET /dav passes the Authorization header to the origin", async () => {
         headers: { "x-webdav-base": upstreamBase + "/", authorization: "Basic dXNlcjpwYXNz" },
       });
       assert.equal(sawAuth, "Basic dXNlcjpwYXNz");
+    });
+  });
+});
+
+// --- /poster: Poster Frames for Video Assets (issue #19) ------------------
+
+/** A fake extractor: counts calls, returns one jpeg buffer (or null).
+ * Use `.calls` (a getter) — destructuring would snapshot it at 0. */
+function fakeExtractor({ fail = false } = {}) {
+  let calls = 0;
+  const extract = async () => {
+    calls += 1;
+    if (fail) return null;
+    return Buffer.from(`poster-frame-${calls}`);
+  };
+  return { extract, get calls() { return calls; } };
+}
+
+test("/poster answers 415 for a non-Video Asset and 400 without params", async () => {
+  await withUpstream(async (upstreamBase) => {
+    await withProxy({ extractPoster: fakeExtractor().extract }, async (proxyBase) => {
+      const q = `base=${encodeURIComponent(upstreamBase + "/")}`;
+      assert.equal(
+        (await fetch(`${proxyBase}/poster?${q}&assetPath=${encodeURIComponent("/files/a.jpg")}`)).status,
+        415,
+      );
+      assert.equal((await fetch(`${proxyBase}/poster?${q}`)).status, 400);
+    });
+  });
+});
+
+test("/poster extracts a Poster Frame and serves it as image/jpeg", async () => {
+  await withUpstream(async (upstreamBase, upstream) => {
+    let sawAuth;
+    upstream.on("request", (req) => {
+      if (req.url.startsWith("/files/")) sawAuth = req.headers.authorization;
+    });
+    const extractor = fakeExtractor();
+    await withProxy({ extractPoster: extractor.extract }, async (proxyBase) => {
+      const res = await fetch(
+        `${proxyBase}/poster?base=${encodeURIComponent(upstreamBase + "/")}` +
+          `&assetPath=${encodeURIComponent("/files/clip.mp4")}&etag=%22v1%22`,
+        { headers: { authorization: "Basic dXNlcjpwYXNz" } },
+      );
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "image/jpeg");
+      assert.equal(await res.text(), "poster-frame-1");
+      assert.equal(extractor.calls, 1);
+      // The credentials travel per request to the origin.
+      assert.equal(sawAuth, "Basic dXNlcjpwYXNz");
+    });
+  });
+});
+
+test("/poster serves a re-run Sortie from the etag-keyed cache without extracting again", async () => {
+  await withUpstream(async (upstreamBase) => {
+    const extractor = fakeExtractor();
+    await withProxy({ extractPoster: extractor.extract }, async (proxyBase) => {
+      const url =
+        `${proxyBase}/poster?base=${encodeURIComponent(upstreamBase + "/")}` +
+        `&assetPath=${encodeURIComponent("/files/clip.mp4")}&etag=%22v1%22`;
+      const first = await fetch(url);
+      const second = await fetch(url);
+      assert.equal(first.status, 200);
+      assert.equal(second.status, 200);
+      assert.equal(await second.text(), "poster-frame-1");
+      assert.equal(extractor.calls, 1); // second hit came from the disk cache
+    });
+  });
+});
+
+test("/poster degrades to a non-200 when extraction yields no frame, never a 500", async () => {
+  await withUpstream(async (upstreamBase) => {
+    const extractor = fakeExtractor({ fail: true });
+    await withProxy({ extractPoster: extractor.extract }, async (proxyBase) => {
+      const res = await fetch(
+        `${proxyBase}/poster?base=${encodeURIComponent(upstreamBase + "/")}` +
+          `&assetPath=${encodeURIComponent("/files/clip.mp4")}`,
+      );
+      assert.equal(res.status, 502); // the client maps this to "no preview"
+    });
+  });
+});
+
+test("/poster answers 502 when the origin refuses the clip", async () => {
+  await withUpstream(
+    async (upstreamBase) => {
+      const extractor = fakeExtractor();
+      await withProxy({ extractPoster: extractor.extract }, async (proxyBase) => {
+        const res = await fetch(
+          `${proxyBase}/poster?base=${encodeURIComponent(upstreamBase + "/")}` +
+            `&assetPath=${encodeURIComponent("/files/private.mp4")}`,
+        );
+        assert.equal(res.status, 502);
+        assert.equal(extractor.calls, 0);
+      });
+    },
+    { refuse: (url) => url.startsWith("/files/private.mp4") },
+  );
+});
+
+// --- /playback: native <video> streaming with Range (issue #19) ----------
+
+test("/playback streams the clip with query credentials and Range passthrough", async () => {
+  await withUpstream(async (upstreamBase, upstream) => {
+    let sawAuth;
+    let sawRange;
+    upstream.on("request", (req) => {
+      if (req.url.startsWith("/files/")) {
+        sawAuth = req.headers.authorization;
+        sawRange = req.headers.range;
+      }
+    });
+    await withProxy({}, async (proxyBase) => {
+      const res = await fetch(
+        `${proxyBase}/playback?base=${encodeURIComponent(upstreamBase + "/")}` +
+          `&assetPath=${encodeURIComponent("/files/clip.mp4")}` +
+          `&auth=${encodeURIComponent("Basic dXNlcjpwYXNz")}`,
+        { headers: { range: "bytes=0-3" } },
+      );
+      assert.equal(res.status, 206);
+      assert.equal(res.headers.get("content-range"), "bytes 0-3/17");
+      assert.equal(await res.text(), "byte");
+      assert.equal(sawAuth, "Basic dXNlcjpwYXNz");
+      assert.equal(sawRange, "bytes=0-3");
+    });
+  });
+});
+
+test("/playback without a Range header streams the whole clip; 400 without params", async () => {
+  await withUpstream(async (upstreamBase) => {
+    await withProxy({}, async (proxyBase) => {
+      const res = await fetch(
+        `${proxyBase}/playback?base=${encodeURIComponent(upstreamBase + "/")}` +
+          `&assetPath=${encodeURIComponent("/files/clip.mp4")}` +
+          `&auth=${encodeURIComponent("Basic dXNlcjpwYXNz")}`,
+      );
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), "bytes-of-clip.mp4");
+
+      const bad = await fetch(`${proxyBase}/playback?assetPath=/files/clip.mp4`);
+      assert.equal(bad.status, 400);
     });
   });
 });

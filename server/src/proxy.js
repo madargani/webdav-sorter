@@ -200,11 +200,10 @@ export function createProxy({
         // first; the extractor samples a frame partway into the clip.
         const tempFile = path.join(thumbDir, `extract-${Date.now()}-${Math.random().toString(36).slice(2)}.input`);
         try {
-          const { pipeline } = await import("node:stream");
-          await pipeline(
-            (await import("node:stream")).Readable.fromWeb(upstream.body),
-            (await import("node:fs")).createWriteStream(tempFile),
-          );
+          const { pipeline } = await import("node:stream/promises");
+          const { Readable } = await import("node:stream");
+          const { createWriteStream } = await import("node:fs");
+          await pipeline(Readable.fromWeb(upstream.body), createWriteStream(tempFile));
         } catch (err) {
           await unlinkQuiet(tempFile);
           return send(res, 502, `could not fetch the clip: ${err.message ?? err}\n`);
